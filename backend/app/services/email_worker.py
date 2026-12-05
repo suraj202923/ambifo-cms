@@ -2,12 +2,12 @@ import logging
 import time
 from datetime import datetime, timezone
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 from ..database import SessionLocal
 from ..models.crm import Lead
 from ..models.email import EmailBulkCsvExecution, EmailLog
-from .email_sender import send_html_email
+from .email_sender import EmailResult, send_html_email
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +15,14 @@ PENDING_QUEUE_STATUSES = ("queued", "bulk", "bulk_retry")
 
 QUEUED_STATUS = "queued"
 
-MAX_RETRIES = 3
+MAX_ATTEMPTS = 3
+
+# Delay applied after failed attempt 1 and attempt 2 respectively. The third
+# attempt is final - there is no delay after it.
+RETRY_DELAYS = (3.0, 5.0)
+
+# Gap between two different emails (2s => one send every two seconds).
+SEND_GAP_SECONDS = 2.0
 
 
 def now() -> datetime:
@@ -42,9 +49,15 @@ def _split_emails(value: str | None) -> list[str]:
 def process_one(db) -> EmailLog | None:
     log = (
         db.query(EmailLog)
+        .outerjoin(EmailBulkCsvExecution, EmailLog.csv_execution_id == EmailBulkCsvExecution.id)
         .filter(
             EmailLog.status == QUEUED_STATUS,
             EmailLog.queue_status.in_(PENDING_QUEUE_STATUSES),
+            or_(
+                EmailLog.csv_execution_id.is_(None),
+                EmailBulkCsvExecution.scheduled_at.is_(None),
+                EmailBulkCsvExecution.scheduled_at <= now(),
+            ),
         )
         .order_by(EmailLog.created_at.asc())
         .first()
@@ -56,17 +69,56 @@ def process_one(db) -> EmailLog | None:
     db.commit()
     db.refresh(log)
 
-    result = send_html_email(
-        db,
-        log.recipient_email,
-        log.subject,
-        log.body,
-        cc_emails=_split_emails(log.cc_emails),
-        bcc_emails=_split_emails(log.bcc_emails),
-    )
+    prior_retries = log.retry_count or 0
+    attempts = 0
+    result = EmailResult(False, "failed", "no attempt made")
 
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        attempts = attempt
+        try:
+            result = send_html_email(
+                db,
+                log.recipient_email,
+                log.subject,
+                log.body,
+                cc_emails=_split_emails(log.cc_emails),
+                bcc_emails=_split_emails(log.bcc_emails),
+            )
+        except Exception as exc:  # noqa: BLE001 - never let one email stop the queue
+            logger.exception(
+                "[email-worker] attempt %d/%d crashed for %s", attempt, MAX_ATTEMPTS, log.recipient_email
+            )
+            result = EmailResult(False, "failed", str(exc))
+
+        if result.success:
+            break
+        if result.status == "unsubscribed":
+            break
+        if attempt < MAX_ATTEMPTS:
+            delay = RETRY_DELAYS[attempt - 1]
+            logger.warning(
+                "[email-worker] attempt %d/%d failed for %s: %s (retrying in %ss)",
+                attempt,
+                MAX_ATTEMPTS,
+                log.recipient_email,
+                result.error or result.status,
+                delay,
+            )
+            log.retry_count = prior_retries + (attempt - 1)
+            log.error_message = f"attempt {attempt}/{MAX_ATTEMPTS} failed: {result.error or result.status}"
+            db.commit()
+            time.sleep(delay)
+
+    retries_used = max(0, attempts - 1)
     log.status = result.status
-    log.error_message = None if result.success else (result.error or "send failed")
+    log.retry_count = prior_retries + retries_used
+    if result.success:
+        log.error_message = None
+    else:
+        log.error_message = (
+            f"{result.error or 'send failed'} "
+            f"(after {attempts} attempt{'s' if attempts != 1 else ''})"
+        )
     db.commit()
 
     _post_touch(db, log)
@@ -96,9 +148,6 @@ def _post_touch(db, log: EmailLog) -> None:
     db.commit()
 
 
-SEND_GAP_SECONDS = 1.0
-
-
 def worker_once(db, max_jobs: int = 100) -> int:
     normalize_pending(db)
     processed = 0
@@ -113,7 +162,13 @@ def worker_once(db, max_jobs: int = 100) -> int:
 
 
 def run_worker_forever(poll_interval: float = 0.2) -> None:
-    logger.info("[email-worker] started (poll %ss, send gap %ss)", poll_interval, SEND_GAP_SECONDS)
+    logger.info(
+        "[email-worker] started (poll %ss, send gap %ss, up to %d attempts, retry delays %s)",
+        poll_interval,
+        SEND_GAP_SECONDS,
+        MAX_ATTEMPTS,
+        RETRY_DELAYS,
+    )
     while True:
         db = SessionLocal()
         try:

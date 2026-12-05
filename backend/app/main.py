@@ -49,6 +49,7 @@ async def lifespan(app: FastAPI):
         ensure_column("customer_diagrams", "aws_calculator_link", "VARCHAR(500)")
         ensure_column("customers", "designation", "VARCHAR(120)")
         ensure_column("customers", "sr_no", "INTEGER")
+        ensure_column("email_bulk_csv_executions", "scheduled_at", "TIMESTAMP WITH TIME ZONE")
         db = SessionLocal()
         try:
             seed_lookups(db)

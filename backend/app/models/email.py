@@ -68,6 +68,7 @@ class EmailBulkCsvExecution(IDMixin, Base):
     invalid_rows: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     sent_rows: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     failed_rows: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     logs: Mapped[list["EmailLog"]] = relationship(back_populates="csv_execution")

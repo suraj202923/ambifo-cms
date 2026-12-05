@@ -67,7 +67,7 @@ if ($WorkerProc) {
     -RedirectStandardOutput (Join-Path $Logs 'worker.out.log') `
     -RedirectStandardError  (Join-Path $Logs 'worker.err.log')
   Start-Sleep 2
-  Write-Host '   started (processes queued emails 1-by-1, 1s apart)' -ForegroundColor Green
+  Write-Host '   started (up to 3 attempts per email, 1 email per 2s)' -ForegroundColor Green
 }
 
 # ------------------------------------------------------------ 3. Backend API

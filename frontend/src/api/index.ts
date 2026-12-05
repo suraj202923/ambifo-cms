@@ -15,10 +15,14 @@ import type {
   EmailTemplate,
   EmailLog,
   EmailLogStats,
+  EmailCsvExecution,
+  EmailCsvResult,
   EmailSendPayload,
   EmailBulkPayload,
   EmailBulkResult,
   RenderedEmail,
+  EmailTestTemplatePayload,
+  EmailTestResult,
   Sow,
   SowSectionIn,
   CustomerDocument,
@@ -141,6 +145,8 @@ export const emailApi = {
   removeAllTemplates: () => api<{ deleted: number }>('/api/email/templates', { method: 'DELETE' }),
   render: (payload: EmailSendPayload) =>
     api<RenderedEmail>('/api/email/render', { method: 'POST', body: payload }),
+  testTemplate: (payload: EmailTestTemplatePayload) =>
+    api<EmailTestResult>('/api/email/settings/test-template', { method: 'POST', body: payload }),
   send: (payload: EmailSendPayload) =>
     api<EmailLog>('/api/email/send', { method: 'POST', body: payload }),
   logs: (params?: { customerId?: number; status?: string; q?: string; page?: number; page_size?: number }) => {
@@ -177,10 +183,11 @@ export const emailApi = {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     }).then(r => r.blob())
   },
-  bulkCsv: async (file: File, templateId: number) => {
+  bulkCsv: async (file: File, templateId: number, scheduledAt?: string) => {
     const fd = new FormData()
     fd.append('file', file)
     fd.append('template_id', String(templateId))
+    if (scheduledAt) fd.append('scheduled_at', scheduledAt)
     const token = getToken()
     const resp = await fetch(`${API_BASE}/api/email/bulk/csv`, {
       method: 'POST',
@@ -191,7 +198,18 @@ export const emailApi = {
       const data = await resp.json().catch(() => null)
       throw new Error(typeof data?.detail === 'string' ? data.detail : `CSV upload failed (${resp.status})`)
     }
-    return resp.json() as Promise<{ execution_id: number; total_rows: number; valid_rows: number; invalid_rows: number; queued: number; errors: string[] }>
+    return resp.json() as Promise<EmailCsvResult>
+  },
+  csvExecutions: () => api<EmailCsvExecution[]>('/api/email/csv-executions'),
+  csvExecution: (executionId: number) =>
+    api<EmailCsvExecution>(`/api/email/csv-executions/${executionId}`),
+  csvExecutionDownload: async (executionId: number, kind: 'success' | 'bad'): Promise<Blob> => {
+    const token = getToken()
+    const resp = await fetch(`${API_BASE}/api/email/csv-executions/${executionId}/download/${kind}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+    if (!resp.ok) throw new Error(`Download failed (${resp.status})`)
+    return resp.blob()
   },
 }
 

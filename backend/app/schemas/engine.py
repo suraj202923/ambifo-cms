@@ -29,6 +29,7 @@ class EmailTemplateOut(EmailTemplateBase):
     id: int
     created_at: datetime
     is_system: bool = False
+    usage_count: int = 0
 
 
 class EmailSendIn(BaseModel):
@@ -183,6 +184,7 @@ class EmailCsvResultOut(BaseModel):
     invalid_rows: int
     unsubscribed_rows: int
     queued: int
+    scheduled_at: datetime | None = None
     errors: list[str] = Field(default_factory=list)
 
 
@@ -198,6 +200,7 @@ class EmailCsvExecutionOut(BaseModel):
     sent_rows: int
     failed_rows: int
     pending: int | None = None
+    scheduled_at: datetime | None = None
     created_at: datetime
 
 

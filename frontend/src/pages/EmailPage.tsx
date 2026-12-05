@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Mail, Plus, Send, Trash2, Copy, Settings, UserMinus, RefreshCcw, Eye, X, Lock, ChevronLeft, ChevronRight, Search, AlertCircle, Clock, FileSpreadsheet, Check, AlertTriangle } from 'lucide-react'
-import { customerApi, emailApi } from '../api'
-import type { BulkEmailMode, EmailBulkResult, EmailLog } from '../api/types'
+import { FileText, Mail, Plus, Send, Trash2, Copy, Settings, UserMinus, RefreshCcw, Eye, X, Lock, ChevronLeft, ChevronRight, Search, AlertCircle, Clock, FileSpreadsheet, Check, AlertTriangle, Download } from 'lucide-react'
+import { emailApi } from '../api'
+import type { EmailCsvExecution, EmailCsvResult, EmailLog, EmailTemplate } from '../api/types'
 import { Badge, Button, EmptyState, Field, inputCls, PageHead, Panel, selectCls, Spinner } from '../components/ui'
-import { EmailMacroPalette } from '../components/EmailMacroPalette'
+import { EMAIL_MACROS, EmailMacroPalette } from '../components/EmailMacroPalette'
 
 export default function EmailPage() {
-  const [tab, setTab] = useState<'templates' | 'compose' | 'bulk' | 'logs' | 'settings' | 'unsubscribed'>('logs')
+  const [tab, setTab] = useState<'templates' | 'compose' | 'csv' | 'logs' | 'settings' | 'unsubscribed'>('logs')
 
   const TABS = [
     { key: 'templates', label: 'Templates' },
     { key: 'compose', label: 'Compose' },
-    { key: 'bulk', label: 'Bulk send' },
-    { key: 'logs', label: 'Bulk CSV & logs' },
+    { key: 'csv', label: 'Bulk CSV' },
+    { key: 'logs', label: 'Logs' },
     { key: 'settings', label: 'Settings' },
     { key: 'unsubscribed', label: 'Unsubscribed' },
   ] as const
@@ -39,10 +39,161 @@ export default function EmailPage() {
       <div key={tab} className="animate-fade-in">
         {tab === 'templates' && <TemplatesTab />}
         {tab === 'compose' && <ComposeTab />}
-        {tab === 'bulk' && <BulkEmailTab />}
+        {tab === 'csv' && <CsvBulkTab />}
         {tab === 'logs' && <LogsTab />}
         {tab === 'settings' && <SettingsTab />}
         {tab === 'unsubscribed' && <UnsubscribedTab />}
+      </div>
+    </div>
+  )
+}
+
+const TEMPLATE_FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'system', label: 'System' },
+  { key: 'custom', label: 'Custom' },
+  { key: 'inactive', label: 'Inactive' },
+] as const
+
+type TemplateFilter = (typeof TEMPLATE_FILTERS)[number]['key']
+
+type TemplateDraft = {
+  id: number | null
+  name: string
+  subject_template: string
+  body_template: string
+  is_active: boolean
+  is_system: boolean
+}
+
+const EMPTY_TEMPLATE: TemplateDraft = {
+  id: null,
+  name: '',
+  subject_template: '',
+  body_template: '',
+  is_active: true,
+  is_system: false,
+}
+
+const SUPPORTED_MACROS = new Set(EMAIL_MACROS)
+
+function macroNames(text: string): string[] {
+  const found = new Set<string>()
+  for (const match of text.matchAll(/\{\{\s*([\w.]+)\s*\}\}/g)) {
+    found.add(match[1])
+  }
+  return [...found]
+}
+
+function draftFromTemplate(template: EmailTemplate): TemplateDraft {
+  return {
+    id: template.id,
+    name: template.name,
+    subject_template: template.subject_template,
+    body_template: template.body_template,
+    is_active: template.is_active,
+    is_system: !!template.is_system,
+  }
+}
+
+function TemplateSectionTitle({ label }: { label: string }) {
+  return (
+    <div className="mb-1 mt-2 px-2 font-display text-[10px] font-bold tracking-widest text-slate-400 uppercase first:mt-0">
+      {label}
+    </div>
+  )
+}
+
+function TemplateRow({
+  template,
+  selected,
+  busy,
+  onSelect,
+  onToggleActive,
+  onDuplicate,
+  onDownload,
+  onDelete,
+}: {
+  template: EmailTemplate
+  selected: boolean
+  busy: boolean
+  onSelect: () => void
+  onToggleActive: () => void
+  onDuplicate: () => void
+  onDownload: () => void
+  onDelete: () => void
+}) {
+  const usage = template.usage_count ?? 0
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onSelect()
+        }
+      }}
+      className={`mb-1 cursor-pointer rounded-xl border p-3 transition-colors ${
+        selected ? 'border-brand-teal bg-brand-teal/[0.06]' : 'border-slate-100 hover:border-slate-200 hover:bg-slate-50'
+      }`}
+    >
+      <div className="flex items-start gap-2">
+        <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${template.is_active ? 'bg-green-500' : 'bg-slate-300'}`} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate font-display text-sm font-bold text-navy-900">{template.name}</span>
+            {template.is_system && <Lock size={11} className="shrink-0 text-slate-400" />}
+          </div>
+          <div className="truncate text-xs text-slate-500">{template.subject_template}</div>
+          <div className="mt-1 flex flex-wrap gap-1.5 text-[10px] text-slate-400">
+            <span>{template.is_system ? 'System' : 'Custom'}</span>
+            <span>·</span>
+            <span>{usage} send{usage === 1 ? '' : 's'}</span>
+            <span>·</span>
+            <span>{macroNames(`${template.subject_template} ${template.body_template}`).length} macros</span>
+          </div>
+        </div>
+      </div>
+      <div className="mt-2 flex items-center justify-end gap-1">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={(event) => { event.stopPropagation(); onToggleActive() }}
+          className="rounded-lg px-2 py-1 text-[10px] font-bold text-slate-500 hover:bg-slate-100 hover:text-navy-900 disabled:opacity-40"
+        >
+          {template.is_active ? 'Disable' : 'Enable'}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={(event) => { event.stopPropagation(); onDuplicate() }}
+          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-navy-900 disabled:opacity-40"
+          title="Duplicate"
+        >
+          <Copy size={13} />
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={(event) => { event.stopPropagation(); onDownload() }}
+          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-navy-900 disabled:opacity-40"
+          title="Download CSV sample"
+        >
+          <Download size={13} />
+        </button>
+        {!template.is_system && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={(event) => { event.stopPropagation(); onDelete() }}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+            title="Delete"
+          >
+            <Trash2 size={13} />
+          </button>
+        )}
       </div>
     </div>
   )
@@ -52,261 +203,643 @@ function TemplatesTab() {
   const queryClient = useQueryClient()
   const templates = useQuery({ queryKey: ['email-templates'], queryFn: emailApi.templates })
 
-  const [newName, setNewName] = useState('')
-  const [newSubject, setNewSubject] = useState('')
-  const [newBody, setNewBody] = useState('')
-
-  const [preview, setPreview] = useState<{ id: number; name: string; subject: string; body: string } | null>(null)
-  const [rawHtml, setRawHtml] = useState(false)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState<TemplateFilter>('all')
+  const [draft, setDraft] = useState<TemplateDraft | null>(null)
+  const [previewMode, setPreviewMode] = useState<'rendered' | 'source'>('rendered')
+  const [sample, setSample] = useState({ customer_name: 'Acme Corp', cloud: 'AWS', segment: 'Enterprise' })
+  const [testEmail, setTestEmail] = useState('')
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<EmailTemplate | null>(null)
   const [confirmRemoveAll, setConfirmRemoveAll] = useState(false)
+  const [downloadingId, setDownloadingId] = useState<number | null>(null)
 
   const subjectRef = useRef<HTMLInputElement>(null)
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const [activeField, setActiveField] = useState<'subject' | 'body'>('body')
 
+  const current = useMemo(
+    () => (draft?.id == null ? null : templates.data?.find((template) => template.id === draft.id) ?? null),
+    [draft, templates.data]
+  )
+
+  const isDirty = useMemo(() => {
+    if (!draft) return false
+    if (draft.id === null) {
+      return Boolean(draft.name.trim() || draft.subject_template.trim() || draft.body_template.trim()) || !draft.is_active
+    }
+    if (!current) return true
+    return (
+      draft.name !== current.name
+      || draft.subject_template !== current.subject_template
+      || draft.body_template !== current.body_template
+      || draft.is_active !== current.is_active
+    )
+  }, [draft, current])
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    return (templates.data ?? []).filter((template) => {
+      if (filter === 'system' && !template.is_system) return false
+      if (filter === 'custom' && template.is_system) return false
+      if (filter === 'inactive' && template.is_active) return false
+      if (!query) return true
+      return (
+        template.name.toLowerCase().includes(query)
+        || template.subject_template.toLowerCase().includes(query)
+        || template.body_template.toLowerCase().includes(query)
+      )
+    })
+  }, [templates.data, filter, search])
+
+  const systemTemplates = filtered.filter((template) => template.is_system)
+  const customTemplates = filtered.filter((template) => !template.is_system)
+
+  const usedMacros = useMemo(
+    () => macroNames(`${draft?.subject_template ?? ''}\n${draft?.body_template ?? ''}`),
+    [draft?.subject_template, draft?.body_template]
+  )
+  const unknownMacros = usedMacros.filter((macro) => !SUPPORTED_MACROS.has(macro))
+
+  const previewKey = useMemo(
+    () => JSON.stringify({ id: draft?.id ?? null, subject: draft?.subject_template ?? '', body: draft?.body_template ?? '', context: sample }),
+    [draft?.id, draft?.subject_template, draft?.body_template, sample]
+  )
+  const debouncedPreviewKey = useDebounced(previewKey, 450)
+
+  const preview = useQuery({
+    queryKey: ['email-template-preview', debouncedPreviewKey],
+    queryFn: () => {
+      const parsed = JSON.parse(debouncedPreviewKey) as {
+        id: number | null
+        subject: string
+        body: string
+        context: Record<string, string>
+      }
+      return emailApi.render({
+        recipient_email: 'preview@example.com',
+        template_id: parsed.id,
+        subject: parsed.subject || undefined,
+        body: parsed.body || undefined,
+        context: parsed.context,
+      })
+    },
+    enabled: Boolean(draft && draft.subject_template.trim() && draft.body_template.trim()),
+    retry: false,
+  })
+
+  function cacheTemplate(saved: EmailTemplate) {
+    queryClient.setQueryData<EmailTemplate[]>(['email-templates'], (old) => {
+      if (!old) return old
+      return old.some((template) => template.id === saved.id)
+        ? old.map((template) => (template.id === saved.id ? { ...template, ...saved } : template))
+        : [...old, saved]
+    })
+  }
+
+  function refreshTemplates() {
+    void queryClient.invalidateQueries({ queryKey: ['email-templates'] })
+  }
+
+  function canDiscard(): boolean {
+    return !isDirty || window.confirm('Discard unsaved changes?')
+  }
+
+  function selectTemplate(template: EmailTemplate) {
+    if (!canDiscard()) return
+    setDraft(draftFromTemplate(template))
+    setNotice(null)
+    setTestEmail('')
+    testMutation.reset()
+    setPreviewMode('rendered')
+  }
+
+  function startNew() {
+    if (!canDiscard()) return
+    setDraft({ ...EMPTY_TEMPLATE })
+    setNotice(null)
+    setTestEmail('')
+    testMutation.reset()
+    setPreviewMode('rendered')
+  }
+
   function insertMacro(macro: string) {
+    if (!draft) return
     const target = activeField
     const field = target === 'subject' ? subjectRef.current : bodyRef.current
     if (!field) return
     const start = field.selectionStart ?? field.value.length
     const end = field.selectionEnd ?? field.value.length
     const next = field.value.slice(0, start) + macro + field.value.slice(end)
-    if (target === 'subject') setNewSubject(next)
-    else setNewBody(next)
-    requestAnimationFrame(() => {
-      const pos = start + macro.length
-      field.focus()
-      field.setSelectionRange(pos, pos)
+    setDraft((value) => {
+      if (!value) return value
+      return target === 'subject' ? { ...value, subject_template: next } : { ...value, body_template: next }
     })
-    setActiveField(target)
+    requestAnimationFrame(() => {
+      const position = start + macro.length
+      field.focus()
+      field.setSelectionRange(position, position)
+    })
   }
 
-  const createTemplate = useMutation({
-    mutationFn: () =>
-      emailApi.createTemplate({
-        name: newName,
-        subject_template: newSubject,
-        body_template: newBody,
-        is_active: true,
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['email-templates'] })
-      setNewName(''); setNewSubject(''); setNewBody('')
+  async function downloadSample(template: EmailTemplate) {
+    setDownloadingId(template.id)
+    try {
+      const blob = await emailApi.csvSample(template.id)
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `template_${template.id}_sample.csv`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      setNotice({ kind: 'err', text: error instanceof Error ? error.message : 'Failed to download CSV sample' })
+    } finally {
+      setDownloadingId(null)
+    }
+  }
+
+  const saveMutation = useMutation({
+    mutationFn: () => {
+      if (!draft) throw new Error('No template selected')
+      const payload = {
+        name: draft.name.trim(),
+        subject_template: draft.subject_template,
+        body_template: draft.body_template,
+        is_active: draft.is_active,
+      }
+      return draft.id === null ? emailApi.createTemplate(payload) : emailApi.updateTemplate(draft.id, payload)
+    },
+    onSuccess: (saved) => {
+      const wasNew = draft?.id === null
+      cacheTemplate(saved)
+      refreshTemplates()
+      setDraft(draftFromTemplate(saved))
+      setNotice({ kind: 'ok', text: wasNew ? 'Template created' : 'Template saved' })
+    },
+    onError: (error) => {
+      setNotice({ kind: 'err', text: error instanceof Error ? error.message : 'Failed to save template' })
     },
   })
 
-  const deleteTemplate = useMutation({
-    mutationFn: (id: number) => emailApi.deleteTemplate(id),
-    onSuccess: (_data, id) => {
-      queryClient.invalidateQueries({ queryKey: ['email-templates'] })
-      if (preview && preview.id === id) setPreview(null)
+  const toggleActiveMutation = useMutation({
+    mutationFn: ({ id, is_active }: { id: number; is_active: boolean }) =>
+      emailApi.updateTemplate(id, { is_active }),
+    onSuccess: (saved) => {
+      cacheTemplate(saved)
+      refreshTemplates()
+      setDraft((value) => (value && value.id === saved.id ? { ...value, is_active: saved.is_active } : value))
+      setNotice({ kind: 'ok', text: saved.is_active ? 'Template enabled' : 'Template disabled — hidden from Compose and Bulk CSV' })
     },
-    onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Failed to delete template'
-      setDeleteError(msg)
+    onError: (error) => {
+      setNotice({ kind: 'err', text: error instanceof Error ? error.message : 'Failed to update template' })
     },
   })
 
-  const removeAll = useMutation({
+  const deleteMutation = useMutation({
+    mutationFn: (template: EmailTemplate) => emailApi.deleteTemplate(template.id),
+    onSuccess: (_data, template) => {
+      refreshTemplates()
+      setDraft((value) => (value?.id === template.id ? null : value))
+      setDeleteTarget(null)
+      setNotice({ kind: 'ok', text: `Deleted “${template.name}”` })
+    },
+    onError: (error) => {
+      setDeleteTarget(null)
+      setNotice({ kind: 'err', text: error instanceof Error ? error.message : 'Failed to delete template' })
+    },
+  })
+
+  const duplicateMutation = useMutation({
+    mutationFn: (template: EmailTemplate) => {
+      const taken = new Set((templates.data ?? []).map((row) => row.name.toLowerCase()))
+      let candidate = `${template.name} (copy)`
+      let index = 2
+      while (taken.has(candidate.toLowerCase())) {
+        candidate = `${template.name} (copy ${index})`
+        index += 1
+      }
+      return emailApi.createTemplate({
+        name: candidate,
+        subject_template: template.subject_template,
+        body_template: template.body_template,
+        is_active: template.is_active,
+      })
+    },
+    onSuccess: (saved) => {
+      cacheTemplate(saved)
+      refreshTemplates()
+      setDraft(draftFromTemplate(saved))
+      setNotice({ kind: 'ok', text: 'Template duplicated' })
+    },
+    onError: (error) => {
+      setNotice({ kind: 'err', text: error instanceof Error ? error.message : 'Failed to duplicate template' })
+    },
+  })
+
+  const removeAllMutation = useMutation({
     mutationFn: () => emailApi.removeAllTemplates(),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['email-templates'] })
-      setPreview(null)
+      refreshTemplates()
+      setDraft(null)
       setConfirmRemoveAll(false)
+      setNotice({ kind: 'ok', text: 'All templates removed. System templates will be re-created on next load.' })
     },
-    onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Failed to remove templates'
-      setDeleteError(msg)
+    onError: (error) => {
       setConfirmRemoveAll(false)
+      setNotice({ kind: 'err', text: error instanceof Error ? error.message : 'Failed to remove templates' })
     },
   })
 
-  const renderMutation = useMutation({
-    mutationFn: ({ id, name }: { id: number; name: string }) =>
-      emailApi
-        .render({ recipient_email: 'preview@example.com', template_id: id })
-        .then((r) => ({ id, name, ...r })),
-    onSuccess: (data) => {
-      setPreview(data)
-      setRawHtml(false)
+  const testMutation = useMutation({
+    mutationFn: () => {
+      if (!draft || draft.id === null) throw new Error('Save the template before sending a test')
+      return emailApi.testTemplate({ to_email: testEmail, template_id: draft.id, context: sample })
     },
   })
 
-  function openPreview(id: number, name: string) {
-    renderMutation.mutate({ id, name })
-  }
+  const rowBusy = toggleActiveMutation.isPending || duplicateMutation.isPending || deleteMutation.isPending || downloadingId !== null
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-      <Panel className="scroll-fade lg:col-span-2">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="flex items-center gap-2 font-display text-sm font-bold tracking-wide text-navy-900 uppercase">
-            <FileText size={15} className="text-brand-teal" /> Templates
-            {templates.data && <span className="text-xs font-medium text-slate-400 normal-case">({templates.data.length})</span>}
-          </h2>
-          {templates.data && templates.data.length > 0 && (
-            <Button
-              variant="outline"
-              className="!px-3 !py-1.5 !text-xs"
-              icon={<Trash2 size={14} />}
-              disabled={removeAll.isPending}
-              onClick={() => setConfirmRemoveAll(true)}
-            >
-              {removeAll.isPending ? 'Removing…' : 'Remove all'}
-            </Button>
-          )}
+    <div className="space-y-5">
+      <Panel className="scroll-fade">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-sm font-bold tracking-wide text-navy-900 uppercase">
+              <FileText size={15} className="text-brand-teal" /> Template manager
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Create, edit and preview templates. Active templates appear in Compose and Bulk CSV.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button icon={<Plus size={15} />} onClick={startNew}>New template</Button>
+            {(templates.data?.length ?? 0) > 0 && (
+              <Button
+                variant="outline"
+                className="!px-3 !py-1.5 !text-xs"
+                icon={<Trash2 size={14} />}
+                onClick={() => setConfirmRemoveAll(true)}
+              >
+                Remove all
+              </Button>
+            )}
+          </div>
         </div>
-        {deleteError && (
-          <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-600">
-            <span>{deleteError}</span>
-            <button className="shrink-0 rounded p-0.5 text-red-400 hover:bg-red-100 hover:text-red-600" onClick={() => setDeleteError(null)} title="Dismiss">
+
+        {notice && (
+          <div className={`mt-4 flex items-start justify-between gap-2 rounded-xl border px-4 py-2.5 text-sm ${notice.kind === 'ok' ? 'border-green-200 bg-green-50 text-green-700' : 'border-red-200 bg-red-50 text-red-600'}`}>
+            <span>{notice.text}</span>
+            <button className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100" onClick={() => setNotice(null)} title="Dismiss">
               <X size={15} />
             </button>
           </div>
         )}
+
         {templates.isLoading ? (
           <Spinner label="Loading templates" />
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {templates.data?.map((t) => (
-              <div key={t.id} className="brand-card rounded-2xl border border-slate-200 bg-slate-50/50 p-5">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="flex items-center gap-2 font-display text-sm font-bold text-navy-900">
-                    <FileText size={15} className="text-brand-teal" /> {t.name}
-                  </span>
-                  <div className="flex items-center gap-1">
+          <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
+            <div className="flex min-h-[300px] flex-col rounded-2xl border border-slate-200 bg-white">
+              <div className="border-b border-slate-100 p-3">
+                <div className="relative">
+                  <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    className={`${inputCls} w-full pl-9`}
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Search templates…"
+                  />
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {TEMPLATE_FILTERS.map((option) => (
                     <button
-                      className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-brand-teal/10 hover:text-brand-teal-dark"
-                      title="View template"
-                      onClick={() => openPreview(t.id, t.name)}
+                      key={option.key}
+                      type="button"
+                      onClick={() => setFilter(option.key)}
+                      className={`rounded-lg px-2.5 py-1 font-display text-[11px] font-bold transition-colors ${
+                        filter === option.key ? 'bg-navy-900 text-white' : 'text-slate-500 hover:bg-slate-100'
+                      }`}
                     >
-                      <Eye size={14} />
+                      {option.label}
                     </button>
-                    <button
-                      className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-200 hover:text-slate-700"
-                      title="Copy subject"
-                      onClick={() => navigator.clipboard.writeText(t.subject_template)}
-                    >
-                      <Copy size={14} />
-                    </button>
-                    {t.is_system ? (
-                      <span
-                        className="rounded-lg p-1.5 text-slate-300"
-                        title="System template — cannot be deleted"
+                  ))}
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-2">
+                {filtered.length === 0 ? (
+                  <EmptyState message={templates.data?.length ? 'No templates match your filters' : 'No templates yet — create one'} />
+                ) : (
+                  <>
+                    {systemTemplates.length > 0 && <TemplateSectionTitle label={`System (${systemTemplates.length})`} />}
+                    {systemTemplates.map((template) => (
+                      <TemplateRow
+                        key={template.id}
+                        template={template}
+                        selected={draft?.id === template.id}
+                        busy={rowBusy}
+                        onSelect={() => selectTemplate(template)}
+                        onToggleActive={() => toggleActiveMutation.mutate({ id: template.id, is_active: !template.is_active })}
+                        onDuplicate={() => duplicateMutation.mutate(template)}
+                        onDownload={() => void downloadSample(template)}
+                        onDelete={() => setDeleteTarget(template)}
+                      />
+                    ))}
+                    {customTemplates.length > 0 && <TemplateSectionTitle label={`My templates (${customTemplates.length})`} />}
+                    {customTemplates.map((template) => (
+                      <TemplateRow
+                        key={template.id}
+                        template={template}
+                        selected={draft?.id === template.id}
+                        busy={rowBusy}
+                        onSelect={() => selectTemplate(template)}
+                        onToggleActive={() => toggleActiveMutation.mutate({ id: template.id, is_active: !template.is_active })}
+                        onDuplicate={() => duplicateMutation.mutate(template)}
+                        onDownload={() => void downloadSample(template)}
+                        onDelete={() => setDeleteTarget(template)}
+                      />
+                    ))}
+                  </>
+                )}
+              </div>
+            </div>
+
+            {draft ? (
+              <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-base font-bold text-navy-900">
+                      {draft.id === null ? 'New template' : draft.name}
+                    </h3>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {draft.id === null
+                        ? 'Create a reusable template for Compose and Bulk CSV.'
+                        : draft.is_system
+                          ? 'System template — the name is locked, but you can edit the content.'
+                          : 'Custom template.'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${draft.is_active ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-500'}`}>
+                      <span className={`h-1.5 w-1.5 rounded-full ${draft.is_active ? 'bg-green-500' : 'bg-slate-400'}`} />
+                      {draft.is_active ? 'Active' : 'Inactive'}
+                    </span>
+                    {draft.id !== null && (
+                      <Button
+                        variant="ghost"
+                        className="!px-2 !py-1 text-xs"
+                        disabled={toggleActiveMutation.isPending}
+                        onClick={() => toggleActiveMutation.mutate({ id: draft.id!, is_active: !draft.is_active })}
                       >
-                        <Lock size={14} />
-                      </span>
-                    ) : (
-                      <button
-                        className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                        title="Delete"
-                        onClick={() => { setDeleteError(null); deleteTemplate.mutate(t.id) }}
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                        {draft.is_active ? 'Disable' : 'Enable'}
+                      </Button>
                     )}
                   </div>
                 </div>
-                <p className="truncate text-sm text-slate-600">{t.subject_template}</p>
-                <p className="mt-1 whitespace-pre-wrap text-xs text-slate-500">
-                  {t.body_template.replace(/<[^>]*>/g, '').slice(0, 120)}
-                  {t.body_template.replace(/<[^>]*>/g, '').length > 120 ? '…' : ''}
-                </p>
-                {t.is_system && (
-                  <div className="mt-2">
-                    <Badge tone="neutral">system</Badge>
+
+                <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+                  <div className="flex flex-col gap-4">
+                    <Field label="Name">
+                      <div className="relative">
+                        <input
+                          className={`${inputCls} ${draft.is_system ? 'pr-9' : ''}`}
+                          value={draft.name}
+                          disabled={draft.is_system}
+                          onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                        />
+                        {draft.is_system && <Lock size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />}
+                      </div>
+                      {draft.is_system && (
+                        <p className="mt-1 text-[11px] text-slate-400">System template names are protected.</p>
+                      )}
+                    </Field>
+                    <Field label="Subject">
+                      <input
+                        ref={subjectRef}
+                        className={inputCls}
+                        value={draft.subject_template}
+                        onFocus={() => setActiveField('subject')}
+                        onChange={(event) => setDraft({ ...draft, subject_template: event.target.value })}
+                      />
+                    </Field>
+                    <Field label="Body (HTML supported)">
+                      <textarea
+                        ref={bodyRef}
+                        className={`${inputCls} min-h-[220px] font-mono text-xs`}
+                        value={draft.body_template}
+                        onFocus={() => setActiveField('body')}
+                        onChange={(event) => setDraft({ ...draft, body_template: event.target.value })}
+                      />
+                    </Field>
+                    <EmailMacroPalette onInsert={insertMacro} used={usedMacros} />
+                    {unknownMacros.length > 0 && (
+                      <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                        <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                        <span>
+                          Unknown macro{unknownMacros.length > 1 ? 's' : ''}: {unknownMacros.map((macro) => `{{${macro}}}`).join(', ')}.
+                          They will render empty.
+                        </span>
+                      </div>
+                    )}
+                    <Field label="Sample values for preview">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <input className={inputCls} value={sample.customer_name} onChange={(event) => setSample({ ...sample, customer_name: event.target.value })} placeholder="customer_name" />
+                        <input className={inputCls} value={sample.cloud} onChange={(event) => setSample({ ...sample, cloud: event.target.value })} placeholder="cloud" />
+                        <input className={inputCls} value={sample.segment} onChange={(event) => setSample({ ...sample, segment: event.target.value })} placeholder="segment" />
+                      </div>
+                    </Field>
                   </div>
-                )}
+
+                  <div className="flex flex-col gap-3">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-display text-[11px] font-bold tracking-widest text-slate-500 uppercase">Preview</h4>
+                      <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-0.5">
+                        {(['rendered', 'source'] as const).map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => setPreviewMode(mode)}
+                            className={`rounded px-2 py-0.5 font-display text-[10px] font-bold uppercase ${previewMode === mode ? 'bg-navy-900 text-white' : 'text-slate-500 hover:bg-slate-100'}`}
+                          >
+                            {mode}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="min-h-[300px] rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      {!draft.subject_template.trim() || !draft.body_template.trim() ? (
+                        <p className="text-sm text-slate-400">Add a subject and body to see the preview.</p>
+                      ) : preview.isFetching ? (
+                        <Spinner label="Rendering preview" />
+                      ) : preview.isError ? (
+                        <p className="text-sm text-red-600">
+                          {preview.error instanceof Error ? preview.error.message : 'Preview failed'}
+                        </p>
+                      ) : preview.data ? (
+                        <div className="space-y-3">
+                          <div className="rounded-lg border border-slate-200 bg-white p-3">
+                            <div className="mb-1 font-display text-[10px] font-bold tracking-widest text-slate-400 uppercase">Subject</div>
+                            <p className="font-display text-sm font-semibold text-navy-900">{preview.data.subject}</p>
+                          </div>
+                          <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                            {previewMode === 'source' ? (
+                              <pre className="max-h-[360px] overflow-auto p-3 text-xs whitespace-pre-wrap text-slate-700">{preview.data.body}</pre>
+                            ) : (
+                              <div className="email-body max-h-[360px] overflow-auto p-4" dangerouslySetInnerHTML={{ __html: preview.data.body }} />
+                            )}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 p-3">
+                      <div className="mb-2 flex items-center gap-1.5 font-display text-[11px] font-bold tracking-widest text-slate-500 uppercase">
+                        <Send size={12} className="text-brand-teal" /> Test send
+                      </div>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <input
+                          className={inputCls}
+                          type="email"
+                          value={testEmail}
+                          onChange={(event) => setTestEmail(event.target.value)}
+                          placeholder="you@example.com"
+                        />
+                        <Button
+                          disabled={!testEmail || draft.id === null || isDirty || testMutation.isPending}
+                          onClick={() => testMutation.mutate()}
+                        >
+                          {testMutation.isPending ? 'Sending…' : 'Send test'}
+                        </Button>
+                      </div>
+                      {draft.id === null ? (
+                        <p className="mt-1 text-[11px] text-slate-400">Save the template before sending a test.</p>
+                      ) : isDirty ? (
+                        <p className="mt-1 text-[11px] text-slate-400">Save your changes before sending a test.</p>
+                      ) : (
+                        <p className="mt-1 text-[11px] text-slate-400">
+                          Sends the saved template using the current SMTP settings (dev mode if SMTP is blank).
+                        </p>
+                      )}
+                      {testMutation.data && (
+                        <div className={`mt-2 rounded-lg border px-3 py-2 text-xs ${testMutation.data.ok ? 'border-green-200 bg-green-50 text-green-700' : 'border-red-200 bg-red-50 text-red-600'}`}>
+                          {testMutation.data.ok ? `Sent (${testMutation.data.status})` : `Failed: ${testMutation.data.error}`}
+                        </div>
+                      )}
+                      {testMutation.error && (
+                        <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600">
+                          {testMutation.error instanceof Error ? testMutation.error.message : 'Test send failed'}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+                  <Button
+                    onClick={() => saveMutation.mutate()}
+                    disabled={saveMutation.isPending || !draft.name.trim() || !draft.subject_template.trim() || !draft.body_template.trim()}
+                  >
+                    {saveMutation.isPending ? 'Saving…' : draft.id === null ? 'Create template' : 'Save changes'}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      if (draft.id !== null) {
+                        const source = templates.data?.find((template) => template.id === draft.id)
+                        if (source) setDraft(draftFromTemplate(source))
+                      } else {
+                        setDraft({ ...EMPTY_TEMPLATE })
+                      }
+                      setNotice(null)
+                    }}
+                  >
+                    Reset
+                  </Button>
+                  {draft.id !== null && (
+                    <>
+                      <Button
+                        variant="outline"
+                        icon={<Copy size={14} />}
+                        disabled={duplicateMutation.isPending}
+                        onClick={() => {
+                          const source = templates.data?.find((template) => template.id === draft.id)
+                          if (source) duplicateMutation.mutate(source)
+                        }}
+                      >
+                        Duplicate
+                      </Button>
+                      <Button
+                        variant="outline"
+                        icon={<Download size={14} />}
+                        disabled={downloadingId === draft.id}
+                        onClick={() => {
+                          const source = templates.data?.find((template) => template.id === draft.id)
+                          if (source) void downloadSample(source)
+                        }}
+                      >
+                        CSV sample
+                      </Button>
+                    </>
+                  )}
+                  {draft.id !== null && !draft.is_system && (
+                    <Button
+                      variant="ghost"
+                      className="!text-red-600"
+                      icon={<Trash2 size={14} />}
+                      onClick={() => {
+                        const source = templates.data?.find((template) => template.id === draft.id)
+                        if (source) setDeleteTarget(source)
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  )}
+                </div>
               </div>
-            ))}
-            {templates.data?.length === 0 && <EmptyState message="No templates yet" />}
+            ) : (
+              <div className="flex min-h-[300px] items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-6">
+                <div className="text-center">
+                  <FileText size={28} className="mx-auto text-slate-300" />
+                  <p className="mt-2 font-display text-sm font-bold text-navy-900">Select a template</p>
+                  <p className="mt-1 text-xs text-slate-500">Pick a template from the list or create a new one.</p>
+                  <Button className="mt-3" icon={<Plus size={15} />} onClick={startNew}>New template</Button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Panel>
 
-      <Panel className="scroll-fade h-fit" style={{ animationDelay: '0.1s' }}>
-        <h2 className="mb-4 flex items-center gap-2 font-display text-sm font-bold tracking-wide text-navy-900 uppercase">
-          <Plus size={15} className="text-brand-teal" /> New template
-        </h2>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (newName.trim() && newSubject.trim() && newBody.trim()) createTemplate.mutate()
-          }}
-        >
-          <Field label="Name">
-            <input className={inputCls} value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="demo_followup" required />
-          </Field>
-          <Field label="Subject ({{macro}} supported)">
-            <input ref={subjectRef} className={inputCls} value={newSubject} onChange={(e) => setNewSubject(e.target.value)} onFocus={() => setActiveField('subject')} placeholder="Thanks {{customer_name}}" required />
-          </Field>
-          <Field label="Body Template (HTML supported, {{macro}} supported)">
-            <textarea
-              ref={bodyRef}
-              className={`${inputCls} min-h-[160px] font-mono text-xs`}
-              value={newBody}
-              onChange={(e) => setNewBody(e.target.value)}
-              onFocus={() => setActiveField('body')}
-              placeholder={'<p>Hi {{customer_name}},</p>\n<p>Thanks for your interest in <strong>{{cloud}}</strong>.</p>'}
-              required
-            />
-          </Field>
-          <EmailMacroPalette onInsert={insertMacro} />
-          <Button disabled={createTemplate.isPending} type="submit">
-            {createTemplate.isPending ? 'Saving…' : 'Create template'}
-          </Button>
-        </form>
-      </Panel>
-
-      {preview && (
+      {deleteTarget && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-navy-900/60 p-4 backdrop-blur-sm"
-          role="dialog"
+          role="alertdialog"
           aria-modal="true"
-          onClick={() => setPreview(null)}
+          onClick={() => !deleteMutation.isPending && setDeleteTarget(null)}
         >
           <div
-            className="scroll-fade max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            className="scroll-fade w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
           >
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="flex items-center gap-2 font-display text-base font-bold text-navy-900">
-                <Eye size={16} className="text-brand-teal" /> {preview.name}
-              </h3>
-              <div className="flex items-center gap-2">
-                <button
-                  className="rounded-lg px-2.5 py-1.5 font-display text-xs font-bold text-slate-500 hover:bg-slate-100"
-                  onClick={() => setRawHtml((v) => !v)}
-                >
-                  {rawHtml ? 'Rendered view' : 'Source HTML'}
-                </button>
-                <button className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Close" onClick={() => setPreview(null)}>
-                  <X size={18} />
-                </button>
-              </div>
+            <div className="mb-2 flex items-center gap-2">
+              <Trash2 size={18} className="text-red-500" />
+              <h3 className="font-display text-base font-bold text-navy-900">Delete template?</h3>
             </div>
-
-            <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <div className="mb-1 font-display text-[11px] font-bold tracking-widest text-slate-500 uppercase">Subject</div>
-              <p className="font-display font-semibold text-navy-900">{preview.subject}</p>
-            </div>
-
-            <div className="overflow-hidden rounded-xl border border-slate-200">
-              <div className="border-b border-slate-200 bg-slate-50 px-4 py-2 font-display text-[11px] font-bold tracking-widest text-slate-500 uppercase">
-                Body
-              </div>
-              {renderMutation.isPending ? (
-                <div className="p-6"><Spinner label="Rendering HTML" /></div>
-              ) : rawHtml ? (
-                <pre className="bg-slate-950 p-4 text-xs leading-relaxed text-slate-100 whitespace-pre-wrap">{preview.body}</pre>
-              ) : (
-                <div
-                  className="email-body p-6"
-                  dangerouslySetInnerHTML={{ __html: preview.body }}
-                />
-              )}
+            <p className="mb-5 text-sm text-slate-600">
+              “{deleteTarget.name}” will be deleted. Emails already logged keep their content. This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setDeleteTarget(null)}>Cancel</Button>
+              <Button
+                className="!bg-red-500 hover:!bg-red-600"
+                icon={<Trash2 size={15} />}
+                disabled={deleteMutation.isPending}
+                onClick={() => deleteMutation.mutate(deleteTarget)}
+              >
+                {deleteMutation.isPending ? 'Deleting…' : 'Delete'}
+              </Button>
             </div>
           </div>
         </div>
@@ -321,25 +854,25 @@ function TemplatesTab() {
         >
           <div
             className="scroll-fade w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
           >
             <div className="mb-2 flex items-center gap-2">
               <Trash2 size={18} className="text-red-500" />
               <h3 className="font-display text-base font-bold text-navy-900">Remove all templates?</h3>
             </div>
             <p className="mb-5 text-sm text-slate-600">
-              This deletes every email template. System templates will be re-created automatically on the next page
-              load the app needs them (they are required for meeting and SOW emails). This cannot be undone.
+              This removes every template. The required system templates are re-created automatically the next time
+              the template list loads. Email history is kept; template links are cleared. This cannot be undone.
             </p>
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setConfirmRemoveAll(false)}>Cancel</Button>
               <Button
                 className="!bg-red-500 hover:!bg-red-600"
                 icon={<Trash2 size={15} />}
-                disabled={removeAll.isPending}
-                onClick={() => removeAll.mutate()}
+                disabled={removeAllMutation.isPending}
+                onClick={() => removeAllMutation.mutate()}
               >
-                {removeAll.isPending ? 'Removing…' : 'Remove all'}
+                {removeAllMutation.isPending ? 'Removing…' : 'Remove all'}
               </Button>
             </div>
           </div>
@@ -425,7 +958,7 @@ function ComposeTab() {
               onChange={(e) => setForm((f) => ({ ...f, template_id: e.target.value }))}
             >
               <option value="">— blank template —</option>
-              {templates.data?.map((t) => (
+              {templates.data?.filter((t) => t.is_active).map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name} · {t.subject_template}
                 </option>
@@ -476,184 +1009,6 @@ function ComposeTab() {
         ) : (
           <EmptyState message="Rendered output will appear here" />
         )}
-      </Panel>
-    </div>
-  )
-}
-
-function BulkEmailTab() {
-  const queryClient = useQueryClient()
-  const lookups = useQuery({ queryKey: ['lookups'], queryFn: () => customerApi.lookups() })
-  const customers = useQuery({ queryKey: ['customers'], queryFn: () => customerApi.list({ limit: 500 }) })
-  const templates = useQuery({ queryKey: ['email-templates'], queryFn: () => emailApi.templates() })
-  const logs = useQuery({ queryKey: ['email-logs'], queryFn: () => emailApi.logs() })
-
-  const [mode, setMode] = useState<BulkEmailMode>('all_customers')
-  const [templateId, setTemplateId] = useState('')
-  const [subject, setSubject] = useState('')
-  const [body, setBody] = useState('')
-  const [filterValue, setFilterValue] = useState('')
-  const [selectedIds, setSelectedIds] = useState<number[]>([])
-  const [manual, setManual] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<EmailBulkResult | null>(null)
-
-  const sendMutation = useMutation({
-    mutationFn: () =>
-      emailApi.bulk({
-        mode,
-        template_id: templateId ? Number(templateId) : null,
-        subject: subject || null,
-        body: body || null,
-        filter_value: filterValue || null,
-        customer_ids: mode === 'select_customers' ? selectedIds : undefined,
-        manual_emails: manual.split(/[\n,\s]+/).map((m) => m.trim()).filter(Boolean),
-      }),
-    onSuccess: (res) => {
-      setResult(res)
-      queryClient.invalidateQueries({ queryKey: ['email-logs'] })
-    },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Bulk send failed'),
-  })
-
-  const retryMutation = useMutation({
-    mutationFn: () => emailApi.retryFailed(),
-    onSuccess: (res) => {
-      setResult(res)
-      queryClient.invalidateQueries({ queryKey: ['email-logs'] })
-    },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Retry failed'),
-  })
-
-  const recipientCount = mode === 'all_customers'
-    ? (customers.data?.filter((c) => c.email).length ?? 0)
-    : mode === 'customers_by_status' || mode === 'customers_by_segment'
-      ? (customers.data?.filter((c) => (mode === 'customers_by_status' ? c.deal_status === filterValue : c.segment === filterValue) && c.email).length ?? 0)
-      : mode === 'select_customers'
-        ? selectedIds.length
-        : mode === 'manual_emails'
-          ? manual.split(/[\n,\s]+/).filter(Boolean).length
-          : '? (leads)'
-
-  const failedCount = logs.data?.items?.filter((l) => l.status === 'failed').length ?? 0
-
-  return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-      <Panel className="scroll-fade lg:col-span-2">
-        <h2 className="mb-4 flex items-center gap-2 font-display text-sm font-bold tracking-wide text-navy-900 uppercase">
-          <Mail size={15} className="text-brand-teal" /> Send bulk email
-        </h2>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            setError(null)
-            setResult(null)
-            sendMutation.mutate()
-          }}
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Recipients">
-              <select className={selectCls} value={mode} onChange={(e) => setMode(e.target.value as BulkEmailMode)}>
-                <option value="all_customers">All customers</option>
-                <option value="all_leads">All active leads</option>
-                <option value="customers_by_status">Customers by deal status</option>
-                <option value="customers_by_segment">Customers by segment</option>
-                <option value="select_customers">Select specific customers</option>
-                <option value="manual_emails">Manual email list</option>
-              </select>
-            </Field>
-            <Field label="Template (optional)">
-              <select className={selectCls} value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-                <option value="">— raw subject/body —</option>
-                {templates.data?.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </select>
-            </Field>
-            {(mode === 'customers_by_status' || mode === 'customers_by_segment') && (
-              <Field label={mode === 'customers_by_status' ? 'Deal status' : 'Segment'}>
-                <select className={selectCls} value={filterValue} onChange={(e) => setFilterValue(e.target.value)}>
-                  <option value="">— select —</option>
-                  {(mode === 'customers_by_status' ? lookups.data?.statuses : lookups.data?.segments)?.map((s) => (
-                    <option key={s.id} value={s.name}>{s.name}</option>
-                  ))}
-                </select>
-              </Field>
-            )}
-            {mode === 'manual_emails' && (
-              <Field label="Emails (comma or line separated)">
-                <textarea className={`${inputCls} min-h-[70px] font-mono text-xs`} value={manual} onChange={(e) => setManual(e.target.value)} placeholder="a@x.com, b@y.com" />
-              </Field>
-            )}
-            {mode === 'select_customers' && (
-              <Field label="Select customers">
-                <div className="max-h-[200px] space-y-1 overflow-y-auto rounded-xl border border-slate-200 p-2">
-                  {customers.data?.filter(c => c.email).map((c) => (
-                    <label key={c.id} className="flex items-center gap-2 text-xs text-slate-600 hover:bg-slate-50 rounded-lg px-2 py-1">
-                      <input type="checkbox" className="h-3.5 w-3.5 accent-brand-teal" checked={selectedIds.includes(c.id)} onChange={(e) => {
-                        setSelectedIds((ids) => e.target.checked ? [...ids, c.id] : ids.filter((id) => id !== c.id))
-                      }} />
-                      <span className="truncate">{c.customer_name}</span>
-                      <span className="ml-auto text-slate-400">{c.email}</span>
-                    </label>
-                  ))}
-                </div>
-              </Field>
-            )}
-            <Field label="Subject">
-              <input className={inputCls} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Supports {{customer_name}}" />
-            </Field>
-            <Field label="Body">
-              <textarea className={`${inputCls} min-h-[140px]`} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Hi {{customer_name}},…" />
-            </Field>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <Button icon={<Mail size={15} />} disabled={sendMutation.isPending}>
-              {sendMutation.isPending ? 'Sending…' : 'Send to all'}
-            </Button>
-            <Button variant="ghost" disabled>
-              <RefreshCcw size={14} /> will target {recipientCount} recipient(s)
-            </Button>
-          </div>
-        </form>
-
-        <div className="mt-6 rounded-2xl border border-slate-200 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 font-display text-sm font-bold text-navy-900">
-              <RefreshCcw size={15} className="text-brand-teal" /> Failed emails
-              <Badge tone={failedCount > 0 ? 'coral' : 'green'}>{failedCount}</Badge>
-            </div>
-            <Button variant="secondary" className="!px-3 !py-1.5 text-xs" disabled={retryMutation.isPending || failedCount === 0} onClick={() => { setError(null); setResult(null); retryMutation.mutate() }}>
-              {retryMutation.isPending ? 'Re-queuing…' : 'Retry all failed'}
-            </Button>
-          </div>
-        </div>
-      </Panel>
-
-      <Panel className="scroll-fade h-fit lg:col-span-1" style={{ animationDelay: '0.1s' }}>
-        <h2 className="mb-4 flex items-center gap-2 font-display text-sm font-bold tracking-wide text-navy-900 uppercase">
-          <Mail size={15} className="text-brand-teal" /> Result
-        </h2>
-        {sendMutation.isPending || retryMutation.isPending ? (
-          <Spinner label="Working…" />
-        ) : result ? (
-          <div className={result.failed > 0 ? 'rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700' : 'rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700'}>
-            <div className="font-display font-bold">
-              {result.queued} queued · {result.failed} failed · {result.attempted} attempted
-            </div>
-            <div className="mt-1 text-xs">mode: {result.mode}</div>
-            {result.errors.length > 0 && (
-              <ul className="mt-2 max-h-40 list-inside list-disc space-y-0.5 overflow-y-auto text-xs">
-                {result.errors.map((e, i) => <li key={i}>{e}</li>)}
-              </ul>
-            )}
-          </div>
-        ) : (
-          <EmptyState message="Run a bulk send to see the outcome" />
-        )}
-        {error && <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">⚠ {error}</div>}
       </Panel>
     </div>
   )
@@ -766,8 +1121,6 @@ function LogsTab() {
 
   return (
     <div className="space-y-5">
-      <CsvBulkTab />
-
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         {kpiStrip.map((k) => {
           const Icon = k.icon
@@ -1051,135 +1404,388 @@ function SettingsTab() {
   )
 }
 
+function csvExecutionStatus(execution: EmailCsvExecution): { label: string; tone: 'neutral' | 'cyan' | 'green' | 'coral' } {
+  const scheduledTime = execution.scheduled_at ? new Date(execution.scheduled_at).getTime() : null
+  if (scheduledTime !== null && scheduledTime > Date.now() && (execution.pending ?? 0) > 0) {
+    return { label: 'Scheduled', tone: 'neutral' }
+  }
+  if ((execution.pending ?? 0) > 0) return { label: 'Sending', tone: 'cyan' }
+  if (execution.failed_rows > 0) return { label: 'Completed with errors', tone: 'coral' }
+  if (execution.sent_rows > 0) return { label: 'Completed', tone: 'green' }
+  if (execution.total_rows > 0) return { label: 'No sends', tone: 'neutral' }
+  return { label: 'Empty', tone: 'neutral' }
+}
+
+function csvRefetchInterval(execution: EmailCsvExecution): number | false {
+  if ((execution.pending ?? 0) <= 0) return false
+  const scheduledTime = execution.scheduled_at ? new Date(execution.scheduled_at).getTime() : null
+  return scheduledTime !== null && scheduledTime > Date.now() ? 15000 : 1200
+}
+
 function CsvBulkTab() {
   const queryClient = useQueryClient()
   const templates = useQuery({ queryKey: ['email-templates'], queryFn: emailApi.templates })
   const fileRef = useRef<HTMLInputElement>(null)
   const [templateId, setTemplateId] = useState('')
   const [file, setFile] = useState<File | null>(null)
-  const [result, setResult] = useState<any>(null)
+  const [scheduleAt, setScheduleAt] = useState('')
+  const [result, setResult] = useState<EmailCsvResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [downloading, setDownloading] = useState<string | null>(null)
 
   const uploadMutation = useMutation({
-    mutationFn: () => emailApi.bulkCsv(file!, Number(templateId)),
+    mutationFn: (scheduledAt?: string) => emailApi.bulkCsv(file!, Number(templateId), scheduledAt),
     onSuccess: (res) => {
       setResult(res)
+      setScheduleAt('')
+      setError(null)
       queryClient.invalidateQueries({ queryKey: ['email-logs'] })
       queryClient.invalidateQueries({ queryKey: ['email-log-stats'] })
+      queryClient.invalidateQueries({ queryKey: ['email-csv-executions'] })
     },
     onError: (e) => setError(e instanceof Error ? e.message : 'Upload failed'),
   })
 
+  const currentExecution = useQuery({
+    queryKey: ['email-csv-execution', result?.execution_id],
+    queryFn: () => emailApi.csvExecution(result!.execution_id),
+    enabled: result !== null,
+    refetchInterval: (query) => (query.state.data ? csvRefetchInterval(query.state.data) : false),
+  })
+
+  const history = useQuery({
+    queryKey: ['email-csv-executions'],
+    queryFn: emailApi.csvExecutions,
+    refetchInterval: (query) => {
+      const active = (query.state.data ?? []).filter((execution) => (execution.pending ?? 0) > 0)
+      if (active.length === 0) return false
+      return active.some((execution) => csvRefetchInterval(execution) === 1200) ? 1200 : 15000
+    },
+  })
+
   function resetAll() {
     setFile(null)
+    setScheduleAt('')
     setResult(null)
     setError(null)
     if (fileRef.current) fileRef.current.value = ''
   }
 
+  function startUpload(mode: 'now' | 'schedule') {
+    let scheduledAt: string | undefined
+    if (mode === 'schedule') {
+      if (!scheduleAt) {
+        setError('Choose a date and time before scheduling this CSV.')
+        return
+      }
+      const scheduledTime = new Date(scheduleAt).getTime()
+      if (Number.isNaN(scheduledTime) || scheduledTime <= Date.now()) {
+        setError('Scheduled time must be in the future.')
+        return
+      }
+      scheduledAt = new Date(scheduledTime).toISOString()
+    }
+    setError(null)
+    uploadMutation.mutate(scheduledAt)
+  }
+
+  function templateName(id: number | null) {
+    if (id == null) return '—'
+    return templates.data?.find((template) => template.id === id)?.name ?? `Template #${id}`
+  }
+
+  async function downloadExecution(execution: EmailCsvExecution, kind: 'success' | 'bad') {
+    setDownloading(`${execution.id}:${kind}`)
+    try {
+      const blob = await emailApi.csvExecutionDownload(execution.id, kind)
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `${execution.uploaded_filename.replace(/\.[^.]+$/, '')}_${kind}.csv`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Download failed')
+    } finally {
+      setDownloading(null)
+    }
+  }
+
   const ready = !!templateId && !!file
+  const live = currentExecution.data
+  const liveTotal = live?.total_rows ?? result?.total_rows ?? 0
+  const liveSent = live?.sent_rows ?? 0
+  const liveFailed = live?.failed_rows ?? 0
+  const livePending = live?.pending ?? result?.queued ?? 0
+  const liveInvalid = live?.invalid_rows ?? result?.invalid_rows ?? 0
+  const liveUnsub = live?.unsubscribed_rows ?? result?.unsubscribed_rows ?? 0
+  const liveScheduledAt = live?.scheduled_at ?? result?.scheduled_at ?? null
+  const liveStatus = live
+    ? csvExecutionStatus(live)
+    : liveScheduledAt
+      ? { label: 'Scheduled', tone: 'neutral' as const }
+      : { label: 'Queued', tone: 'cyan' as const }
+  const processed = liveSent + liveFailed + liveUnsub
+  const sendable = liveTotal - liveInvalid
+  const progress = sendable > 0 ? Math.min(100, Math.round((processed / sendable) * 100)) : 0
+  const recentExecutions = history.data?.slice(0, 10) ?? []
 
   return (
-    <Panel className="scroll-fade">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-        <div className="flex items-center gap-2.5">
-          <span className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-to-br from-brand-teal to-brand-teal-dark text-white">
-            <FileSpreadsheet size={15} />
-          </span>
-          <div>
-            <h2 className="font-display text-sm font-bold text-navy-900">CSV Bulk Send</h2>
-            <p className="text-xs text-slate-500">Upload a contact list and push every row through SMTP, one per second.</p>
+    <div className="space-y-5">
+      <Panel className="scroll-fade">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-to-br from-brand-teal to-brand-teal-dark text-white">
+              <FileSpreadsheet size={15} />
+            </span>
+            <div>
+              <h2 className="font-display text-sm font-bold text-navy-900">CSV Bulk Send</h2>
+              <p className="text-xs text-slate-500">Upload a contact list and push every row through SMTP about one every 2 seconds, retrying failed sends up to 3 times (3s/5s backoff).</p>
+            </div>
           </div>
+          <Badge tone={file ? 'green' : 'neutral'}>{file ? `${file.name}` : 'No file selected'}</Badge>
         </div>
-        <Badge tone={file ? 'green' : 'neutral'}>{file ? `${file.name}` : 'No file selected'}</Badge>
-      </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_300px]">
-        <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4">
-          <div className="mb-2.5 flex items-center gap-2">
-            <span className="rounded-lg bg-brand-teal/10 px-2 py-0.5 font-display text-[11px] font-bold tracking-wider text-brand-teal-dark uppercase">Step 1 · File</span>
-          </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_300px]">
+          <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="mb-2.5 flex items-center gap-2">
+              <span className="rounded-lg bg-brand-teal/10 px-2 py-0.5 font-display text-[11px] font-bold tracking-wider text-brand-teal-dark uppercase">Step 1 · File</span>
+            </div>
 
-          <input ref={fileRef} type="file" accept=".csv,.xlsx,.xls,.txt" className="hidden" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null); setError(null) }} />
+            <input ref={fileRef} type="file" accept=".csv,.txt" className="hidden" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null); setError(null) }} />
 
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className={`group flex flex-1 items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-4 py-5 text-center transition-colors ${file ? 'border-green-300 bg-green-50/50 hover:border-green-400' : 'border-slate-200 bg-slate-50/70 hover:border-brand-teal hover:bg-brand-teal/[0.04]'}`}
-          >
-            {file ? (
-              <>
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-green-500 text-white"><Check size={18} /></span>
-                <div className="min-w-0 text-left">
-                  <div className="truncate font-display text-sm font-bold text-navy-900">{file.name}</div>
-                  <div className="text-xs text-slate-500">{(file.size / 1024).toFixed(1)} KB · click to change</div>
-                </div>
-              </>
-            ) : (
-              <>
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-brand-teal-dark shadow-sm ring-1 ring-slate-200 transition-transform group-hover:scale-105">
-                  <FileSpreadsheet size={18} />
-                </span>
-                <div className="text-left">
-                  <div className="font-display text-sm font-bold text-navy-900">Choose a CSV or Excel file</div>
-                  <div className="text-xs text-slate-500">.csv, .xlsx, .xls, .txt</div>
-                </div>
-              </>
-            )}
-          </button>
-
-          {file && (
-            <button className="mt-2 self-start text-xs font-semibold text-red-500 hover:underline" onClick={resetAll}>
-              Remove file
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className={`group flex flex-1 items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-4 py-5 text-center transition-colors ${file ? 'border-green-300 bg-green-50/50 hover:border-green-400' : 'border-slate-200 bg-slate-50/70 hover:border-brand-teal hover:bg-brand-teal/[0.04]'}`}
+            >
+              {file ? (
+                <>
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-green-500 text-white"><Check size={18} /></span>
+                  <div className="min-w-0 text-left">
+                    <div className="truncate font-display text-sm font-bold text-navy-900">{file.name}</div>
+                    <div className="text-xs text-slate-500">{(file.size / 1024).toFixed(1)} KB · click to change</div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-brand-teal-dark shadow-sm ring-1 ring-slate-200 transition-transform group-hover:scale-105">
+                    <FileSpreadsheet size={18} />
+                  </span>
+                  <div className="text-left">
+                    <div className="font-display text-sm font-bold text-navy-900">Choose a CSV file</div>
+                    <div className="text-xs text-slate-500">.csv, .txt (UTF-8)</div>
+                  </div>
+                </>
+              )}
             </button>
-          )}
-        </div>
 
-        <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4">
-          <div className="mb-2.5 flex items-center gap-2">
-            <span className="rounded-lg bg-brand-teal/10 px-2 py-0.5 font-display text-[11px] font-bold tracking-wider text-brand-teal-dark uppercase">Step 2 · Send</span>
+            {file && (
+              <button className="mt-2 self-start text-xs font-semibold text-red-500 hover:underline" onClick={resetAll}>
+                Remove file
+              </button>
+            )}
           </div>
 
-          <Field label="Template">
-            <select className={selectCls} value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-              <option value="">— select —</option>
-              {templates.data?.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-          </Field>
+          <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="mb-2.5 flex items-center gap-2">
+              <span className="rounded-lg bg-brand-teal/10 px-2 py-0.5 font-display text-[11px] font-bold tracking-wider text-brand-teal-dark uppercase">Step 2 · Send</span>
+            </div>
 
+            <Field label="Template">
+              <select className={selectCls} value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+                <option value="">— select —</option>
+                {templates.data?.filter((t) => t.is_active).map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </select>
+            </Field>
+
+            <Field label="Schedule for later">
+              <input
+                className={inputCls}
+                type="datetime-local"
+                step="1"
+                value={scheduleAt}
+                onChange={(event) => { setScheduleAt(event.target.value); setError(null) }}
+              />
+              <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-400">
+                <Clock size={11} /> Pick a date and time, then press Schedule. Uses your local timezone.
+              </p>
+            </Field>
+
+            <div className="mt-auto grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Button
+                disabled={!ready || uploadMutation.isPending}
+                icon={<Send size={15} />}
+                onClick={() => startUpload('now')}
+              >
+                {uploadMutation.isPending ? 'Uploading…' : 'Send now'}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!ready || !scheduleAt || uploadMutation.isPending}
+                icon={<Clock size={15} />}
+                onClick={() => startUpload('schedule')}
+              >
+                {uploadMutation.isPending ? 'Uploading…' : 'Schedule'}
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {error && <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-600">⚠ {error}</div>}
+
+        {result && (
+          <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-display text-sm font-bold text-navy-900">Run #{result.execution_id}</div>
+                <div className="text-xs text-slate-500">
+                  {liveScheduledAt
+                    ? `Scheduled for ${new Date(liveScheduledAt).toLocaleString()} · ${liveTotal} rows ready`
+                    : `${liveTotal} rows · updates live while the worker sends`}
+                </div>
+              </div>
+              <Badge tone={liveStatus.tone}>{liveStatus.label}</Badge>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <div className="rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-green-700">
+                <div className="font-display text-xl font-extrabold">{liveSent}</div>
+                <div className="text-[10px] font-bold tracking-wider uppercase opacity-70">Sent</div>
+              </div>
+              <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-red-600">
+                <div className="font-display text-xl font-extrabold">{liveFailed}</div>
+                <div className="text-[10px] font-bold tracking-wider uppercase opacity-70">Failed</div>
+              </div>
+              <div className="rounded-xl border border-cyan-200 bg-cyan-50 px-3 py-2 text-cyan-700">
+                <div className="font-display text-xl font-extrabold">{livePending}</div>
+                <div className="text-[10px] font-bold tracking-wider uppercase opacity-70">Pending</div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-600">
+                <div className="font-display text-xl font-extrabold">{liveUnsub}</div>
+                <div className="text-[10px] font-bold tracking-wider uppercase opacity-70">Skipped</div>
+              </div>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-700">
+                <div className="font-display text-xl font-extrabold">{liveInvalid}</div>
+                <div className="text-[10px] font-bold tracking-wider uppercase opacity-70">Invalid</div>
+              </div>
+            </div>
+
+            <div className="mt-3">
+              <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+                <div className="h-full rounded-full bg-gradient-to-r from-brand-teal to-brand-teal-dark transition-all" style={{ width: `${progress}%` }} />
+              </div>
+              <div className="mt-1 flex flex-wrap justify-between gap-2 text-[11px] text-slate-400">
+                <span>{progress}% processed</span>
+                <span>{liveSent + liveFailed + liveUnsub}/{sendable > 0 ? sendable : liveTotal} sendable rows finished</span>
+              </div>
+            </div>
+
+            {result.errors?.length > 0 && (
+              <ul className="mt-2 max-h-24 list-inside list-disc space-y-0.5 overflow-y-auto text-xs text-red-600">{result.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>
+            )}
+          </div>
+        )}
+
+        {!file && !result && (
+          <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-400">
+            <AlertTriangle size={13} /> Pick your CSV and hit Send — we push each row through SMTP automatically.
+          </p>
+        )}
+      </Panel>
+
+      <Panel className="scroll-fade" style={{ animationDelay: '0.1s' }}>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 font-display text-sm font-bold tracking-wide text-navy-900 uppercase">
+            <Clock size={15} className="text-brand-teal" /> Recent CSV runs
+          </h2>
           <Button
-            className="mt-auto w-full"
-            disabled={!ready || uploadMutation.isPending}
-            icon={<Send size={15} />}
-            onClick={() => uploadMutation.mutate()}
+            variant="ghost"
+            icon={<RefreshCcw size={14} />}
+            disabled={history.isFetching}
+            onClick={() => {
+              queryClient.invalidateQueries({ queryKey: ['email-csv-executions'] })
+              if (result) queryClient.invalidateQueries({ queryKey: ['email-csv-execution', result.execution_id] })
+            }}
           >
-            {uploadMutation.isPending ? 'Sending…' : 'Send via SMTP'}
+            Refresh
           </Button>
         </div>
-      </div>
 
-      {error && <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-600">⚠ {error}</div>}
-      {result && (
-        <div className="mt-3 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-700">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="font-display font-bold">{result.valid_rows} queued · {result.invalid_rows} invalid · {result.total_rows} total</div>
-            <Badge tone="green">queued</Badge>
+        {history.isLoading ? <Spinner label="Loading CSV runs" /> : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50/80 font-display text-[11px] font-bold tracking-widest text-slate-500 uppercase">
+                  <th className="px-4 py-3">File</th>
+                  <th className="px-4 py-3">Template</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Rows</th>
+                  <th className="px-4 py-3 text-right">Sent</th>
+                  <th className="px-4 py-3 text-right">Failed</th>
+                  <th className="px-4 py-3 text-right">Pending</th>
+                  <th className="px-4 py-3">Timing</th>
+                  <th className="px-4 py-3 text-right">Logs</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recentExecutions.map((execution) => {
+                  const status = csvExecutionStatus(execution)
+                  return (
+                    <tr key={execution.id} className="border-b border-slate-50 last:border-0 hover:bg-brand-teal/[0.04]">
+                      <td className="max-w-[220px] truncate px-4 py-3 font-semibold text-navy-900" title={execution.uploaded_filename}>{execution.uploaded_filename}</td>
+                      <td className="max-w-[180px] truncate px-4 py-3 text-slate-600" title={templateName(execution.template_id)}>{templateName(execution.template_id)}</td>
+                      <td className="px-4 py-3"><Badge tone={status.tone}>{status.label}</Badge></td>
+                      <td className="px-4 py-3 text-right font-display font-bold text-navy-900">{execution.total_rows.toLocaleString()}</td>
+                      <td className="px-4 py-3 text-right text-green-700">{execution.sent_rows.toLocaleString()}</td>
+                      <td className={`px-4 py-3 text-right ${execution.failed_rows > 0 ? 'text-red-600' : 'text-slate-400'}`}>{execution.failed_rows.toLocaleString()}</td>
+                      <td className="px-4 py-3 text-right text-slate-500">{(execution.pending ?? 0).toLocaleString()}</td>
+                      <td className="px-4 py-3 text-xs text-slate-400">
+                        <div title={new Date(execution.created_at).toLocaleString()}>{formatRelative(execution.created_at)}</div>
+                        {execution.scheduled_at && (
+                          <div className="text-[10px] text-amber-600" title={new Date(execution.scheduled_at).toLocaleString()}>
+                            Scheduled {new Date(execution.scheduled_at).toLocaleString()}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1">
+                          <button
+                            type="button"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-brand-teal/10 hover:text-brand-teal-dark disabled:opacity-40"
+                            title="Download success log"
+                            disabled={downloading === `${execution.id}:success`}
+                            onClick={() => void downloadExecution(execution, 'success')}
+                          >
+                            <Download size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+                            title="Download bad rows"
+                            disabled={downloading === `${execution.id}:bad`}
+                            onClick={() => void downloadExecution(execution, 'bad')}
+                          >
+                            <AlertTriangle size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+                {recentExecutions.length === 0 && (
+                  <tr><td colSpan={9}><EmptyState message="No CSV runs yet" /></td></tr>
+                )}
+              </tbody>
+            </table>
           </div>
-          <div className="mt-1 text-xs">{result.unsubscribed_rows > 0 ? `${result.unsubscribed_rows} unsubscribed skipped · ` : ''}auto-sends 1-by-1, 1s apart</div>
-          {result.errors?.length > 0 && (
-            <ul className="mt-2 max-h-24 list-inside list-disc space-y-0.5 overflow-y-auto text-xs">{result.errors.map((e: string, i: number) => <li key={i}>{e}</li>)}</ul>
-          )}
-        </div>
-      )}
-
-      {!file && !result && (
-        <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-400">
-          <AlertTriangle size={13} /> Pick your CSV and hit Send — we push each row through SMTP automatically.
-        </p>
-      )}
-    </Panel>
+        )}
+      </Panel>
+    </div>
   )
 }
 

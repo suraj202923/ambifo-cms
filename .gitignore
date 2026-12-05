@@ -31,3 +31,8 @@ backend/engine/target/
 # OS
 .DS_Store
 Thumbs.db
+
+# Ansible deployment (holds the EC2 IP and domain)
+backend/deploy/hosts.ini
+*.pem
+*.vault_pass

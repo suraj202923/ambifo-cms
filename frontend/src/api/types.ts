@@ -168,6 +168,7 @@ export interface EmailTemplate {
   body_template: string
   is_active: boolean
   is_system?: boolean
+  usage_count?: number
   created_at: string
 }
 
@@ -193,6 +194,31 @@ export interface EmailLogStats {
   failed: number
   queued: number
   processing: number
+}
+
+export interface EmailCsvResult {
+  execution_id: number
+  total_rows: number
+  valid_rows: number
+  invalid_rows: number
+  unsubscribed_rows: number
+  queued: number
+  scheduled_at: string | null
+  errors: string[]
+}
+
+export interface EmailCsvExecution {
+  id: number
+  template_id: number | null
+  uploaded_filename: string
+  total_rows: number
+  unsubscribed_rows: number
+  invalid_rows: number
+  sent_rows: number
+  failed_rows: number
+  pending: number | null
+  scheduled_at: string | null
+  created_at: string
 }
 
 export interface EmailSendPayload {
@@ -237,6 +263,19 @@ export interface EmailBulkResult {
 export interface RenderedEmail {
   subject: string
   body: string
+}
+
+export interface EmailTestTemplatePayload {
+  to_email: string
+  template_id: number
+  customer_id?: number | null
+  context?: Record<string, string>
+}
+
+export interface EmailTestResult {
+  ok: boolean
+  status: string
+  error: string | null
 }
 
 export interface EmailSettings {

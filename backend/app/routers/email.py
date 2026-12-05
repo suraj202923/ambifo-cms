@@ -147,8 +147,15 @@ def list_templates(
 ):
     seed_default_templates(db)
     rows = db.query(EmailTemplate).order_by(EmailTemplate.name).all()
+    usage_counts = dict(
+        db.query(EmailLog.template_id, func.count(EmailLog.id))
+        .filter(EmailLog.template_id.isnot(None))
+        .group_by(EmailLog.template_id)
+        .all()
+    )
     for row in rows:
         row.is_system = is_protected(row.name)
+        row.usage_count = usage_counts.get(row.id, 0)
     return rows
 
 
@@ -182,6 +189,16 @@ def update_template(
     template = db.get(EmailTemplate, template_id)
     if not template:
         raise HTTPException(status_code=404, detail="Template not found")
+    if payload.name is not None and payload.name != template.name:
+        if is_protected(template.name):
+            raise HTTPException(status_code=400, detail="System template names cannot be changed")
+        duplicate = (
+            db.query(EmailTemplate)
+            .filter(EmailTemplate.name == payload.name, EmailTemplate.id != template_id)
+            .first()
+        )
+        if duplicate:
+            raise HTTPException(status_code=409, detail="Template name already exists")
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(template, field, value)
     db.commit()
@@ -801,12 +818,18 @@ def email_csv_sample(
 async def send_bulk_csv(
     file: UploadFile = File(...),
     template_id: int = Form(...),
+    scheduled_at: datetime | None = Form(None),
     db: Session = Depends(get_db),
     _user: User = Depends(get_current_user),
 ):
     template = db.get(EmailTemplate, template_id)
     if not template:
         raise HTTPException(status_code=404, detail="Template not found")
+    if scheduled_at is not None:
+        if scheduled_at.tzinfo is None:
+            scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
+        if scheduled_at <= now():
+            raise HTTPException(status_code=422, detail="Scheduled time must be in the future")
 
     raw = await file.read()
     text = raw.decode("utf-8-sig", errors="replace")
@@ -826,6 +849,7 @@ async def send_bulk_csv(
         invalid_rows=0,
         sent_rows=0,
         failed_rows=0,
+        scheduled_at=scheduled_at,
         created_at=now(),
     )
     db.add(execution)
@@ -922,6 +946,7 @@ async def send_bulk_csv(
         invalid_rows=invalid,
         unsubscribed_rows=unsubscribed,
         queued=queued,
+        scheduled_at=scheduled_at,
         errors=errors[:25],
     )
 
@@ -948,13 +973,17 @@ def get_csv_execution(
 
 
 def _csv_execution_out(db: Session, execution: EmailBulkCsvExecution) -> EmailCsvExecutionOut:
-    pending = (
-        db.query(EmailLog)
-        .filter(EmailLog.csv_execution_id == execution.id, EmailLog.status.in_(("queued", "processing")))
-        .count()
+    counts = dict(
+        db.query(EmailLog.status, func.count(EmailLog.id))
+        .filter(EmailLog.csv_execution_id == execution.id)
+        .group_by(EmailLog.status)
+        .all()
     )
     out = EmailCsvExecutionOut.model_validate(execution)
-    out.pending = pending
+    out.sent_rows = counts.get("sent", 0) + counts.get("dev-mode", 0)
+    out.failed_rows = counts.get("failed", 0)
+    out.pending = counts.get("queued", 0) + counts.get("processing", 0) + counts.get("accepted", 0)
+    out.unsubscribed_rows = execution.unsubscribed_rows + counts.get("unsubscribed", 0)
     return out
 
 
