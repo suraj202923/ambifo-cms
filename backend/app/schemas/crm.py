@@ -14,6 +14,10 @@ class CustomerBase(BaseModel):
     main_page_address: str | None = None
     billing: str | None = None
     city: str | None = None
+    distributor: str | None = None
+    account_manager_name: str | None = None
+    account_manager_email: EmailStr | None = None
+    manage_services: bool = False
     aws_id: str | None = None
     aws_calculator_link: str | None = None
     opportunity_id: str | None = None
@@ -39,6 +43,10 @@ class CustomerUpdate(BaseModel):
     main_page_address: str | None = None
     billing: str | None = None
     city: str | None = None
+    distributor: str | None = None
+    account_manager_name: str | None = None
+    account_manager_email: EmailStr | None = None
+    manage_services: bool | None = None
     aws_id: str | None = None
     aws_calculator_link: str | None = None
     opportunity_id: str | None = None
@@ -197,5 +205,8 @@ class LeadOut(LeadBase):
     last_email_status: str | None = None
     converted_at: datetime | None = None
     converted_customer_id: int | None = None
+    source_log_id: int | None = None
+    source_log_subject: str | None = None
+    source_log_sent_at: datetime | None = None
     created_at: datetime
     updated_at: datetime

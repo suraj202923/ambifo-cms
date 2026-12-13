@@ -23,6 +23,7 @@ from ..models.email import (
     EmailUnsubscribe,
 )
 from ..models.user import User
+from ..schemas.crm import LeadOut
 from ..schemas.engine import (
     EmailBulkResultOut,
     EmailBulkSendIn,
@@ -30,6 +31,7 @@ from ..schemas.engine import (
     EmailCsvResultOut,
     EmailLogOut,
     EmailLogPageOut,
+    EmailLogReplyIn,
     EmailLogStatsOut,
     EmailSendIn,
     EmailSendOut,
@@ -488,6 +490,13 @@ def email_log_stats(
     def c(key: str) -> int:
         return counts.get(key, 0)
 
+    replied = (
+        db.query(func.count(EmailLog.id))
+        .filter(EmailLog.replied_at.isnot(None))
+        .scalar()
+        or 0
+    )
+
     return EmailLogStatsOut(
         total=sum(counts.values()),
         sent=c("sent"),
@@ -495,6 +504,7 @@ def email_log_stats(
         failed=c("failed"),
         queued=c("queued"),
         processing=c("processing"),
+        replied=replied,
     )
 
 
@@ -537,6 +547,100 @@ def get_email_log(
     if not log:
         raise HTTPException(status_code=404, detail="Email log not found")
     return log
+
+
+@router.post("/logs/{log_id}/reply", response_model=EmailLogOut)
+def mark_email_log_reply(
+    log_id: int,
+    payload: EmailLogReplyIn | None = None,
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    log = db.get(EmailLog, log_id)
+    if not log:
+        raise HTTPException(status_code=404, detail="Email log not found")
+    replied = payload.replied if payload is not None else True
+    log.replied_at = now() if replied else None
+    db.commit()
+    db.refresh(log)
+    return log
+
+
+def _lead_name_from_email(email: str) -> str:
+    local = email.split("@", 1)[0]
+    cleaned = re.sub(r"[._\-+]+", " ", local).strip()
+    return cleaned.title() or email
+
+
+@router.post(
+    "/logs/{log_id}/convert-to-lead",
+    response_model=LeadOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def convert_email_log_to_lead(
+    log_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    log = db.get(EmailLog, log_id)
+    if not log:
+        raise HTTPException(status_code=404, detail="Email log not found")
+
+    if log.lead_id:
+        existing = db.get(Lead, log.lead_id)
+        if existing:
+            return existing
+
+    recipient = (log.recipient_email or "").strip()
+    if not recipient:
+        raise HTTPException(status_code=422, detail="This email log has no recipient to convert")
+
+    if not log.replied_at:
+        log.replied_at = now()
+
+    lead = db.query(Lead).filter(Lead.email == recipient).first()
+    if lead is None:
+        customer = db.get(Customer, log.customer_id) if log.customer_id else None
+        lead = Lead(
+            lead_name=(customer.customer_name if customer else None)
+            or _lead_name_from_email(recipient),
+            email=recipient,
+            company=customer.account_name if customer else None,
+            phone=customer.phone if customer else None,
+            city=customer.city if customer else None,
+            source="email_reply",
+            notes=(
+                f"Reply received for '{log.subject}' sent on "
+                f"{log.created_at:%Y-%m-%d}."
+            ),
+            lead_status="new",
+            is_active=True,
+        )
+        db.add(lead)
+        db.flush()
+    elif not lead.is_active:
+        lead.is_active = True
+
+    log.lead_id = lead.id
+
+    if log.customer_id:
+        from ..models.crm import OpportunityHistory
+        from .customers import history_created
+
+        hist = OpportunityHistory()
+        history_created(
+            hist,
+            log.customer_id,
+            "lead",
+            f"Email reply moved to lead: {lead.lead_name or recipient}",
+            current_user.username,
+            tag="lead",
+        )
+        db.add(hist)
+
+    db.commit()
+    db.refresh(lead)
+    return lead
 
 
 @router.post("/logs/{log_id}/retry", response_model=EmailLogOut)

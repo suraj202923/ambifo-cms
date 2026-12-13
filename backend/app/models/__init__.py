@@ -43,3 +43,9 @@ from .meetings import (  # noqa: F401, E402
 from .config_model import (  # noqa: F401, E402
     SystemSetting,
 )
+from .billing import (  # noqa: F401, E402
+    BillingCustomer,
+    Service,
+    Subscription,
+    Invoice,
+)

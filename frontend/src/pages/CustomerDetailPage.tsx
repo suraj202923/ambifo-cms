@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Banknote,
+  Boxes,
   Briefcase,
   Building2,
   Calculator,
@@ -29,11 +30,12 @@ import {
   Phone,
   Tag,
   Trash2,
+  Truck,
   UserCheck,
   Users,
   X,
 } from 'lucide-react'
-import { customerApi, documentApi } from '../api'
+import { billingApi, customerApi, documentApi } from '../api'
 import type { CustomerCreate } from '../api/types'
 import {
   Badge,
@@ -66,14 +68,46 @@ export default function CustomerDetailPage() {
     queryFn: () => customerApi.get(customerId),
   })
   const { data: lookups } = useQuery({ queryKey: ['lookups'], queryFn: customerApi.lookups })
+  const { data: billingProfile } = useQuery({
+    queryKey: ['billing-customer-for', customerId],
+    queryFn: async () => {
+      try {
+        return await billingApi.customerByCustomer(customerId)
+      } catch {
+        return null
+      }
+    },
+    enabled: Number.isFinite(customerId) && customerId > 0,
+  })
+  const [enrollBilling, setEnrollBilling] = useState(false)
 
-  const updateMutation = useMutation({
-    mutationFn: (payload: CustomerCreate) => customerApi.update(customerId, payload),
+  const saveMutation = useMutation({
+    mutationFn: async (payload: CustomerCreate) => {
+      await customerApi.update(customerId, payload)
+      if (enrollBilling && !billingProfile) {
+        await billingApi.createCustomer({
+          customer_id: customerId,
+          company_name: payload.account_name || payload.customer_name,
+          billing_email: payload.email || null,
+          billing_phone: payload.phone || null,
+          address_line1: payload.main_page_address || null,
+          city: payload.city || null,
+          payment_terms: 'Net 30',
+          currency: 'USD',
+        })
+      } else if (!enrollBilling && billingProfile) {
+        await billingApi.deleteCustomer(billingProfile.id)
+      }
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['customer', customerId] })
       queryClient.invalidateQueries({ queryKey: ['customers'] })
       queryClient.invalidateQueries({ queryKey: ['customer-stats'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['billing-customer-for', customerId] })
+      queryClient.invalidateQueries({ queryKey: ['billing-customers'] })
+      queryClient.invalidateQueries({ queryKey: ['billing-managed-customers'] })
+      queryClient.invalidateQueries({ queryKey: ['billing-stats'] })
       setEditing(false)
       setForm(null)
     },
@@ -93,6 +127,10 @@ export default function CustomerDetailPage() {
       main_page_address: customer.main_page_address,
       billing: customer.billing,
       city: customer.city,
+      distributor: customer.distributor,
+      account_manager_name: customer.account_manager_name,
+      account_manager_email: customer.account_manager_email,
+      manage_services: customer.manage_services,
       aws_id: customer.aws_id,
       aws_calculator_link: customer.aws_calculator_link,
       opportunity_id: customer.opportunity_id,
@@ -103,6 +141,7 @@ export default function CustomerDetailPage() {
       assign_to_user_id: customer.assign_to_user_id,
     })
     setFormError(null)
+    setEnrollBilling(!!billingProfile)
     setEditing(true)
   }
 
@@ -255,7 +294,7 @@ export default function CustomerDetailPage() {
               onSubmit={(e) => {
                 e.preventDefault()
                 setFormError(null)
-                updateMutation.mutate(form)
+                saveMutation.mutate(form)
               }}
               className="space-y-8 p-6 sm:p-8"
             >
@@ -284,6 +323,24 @@ export default function CustomerDetailPage() {
                     <div className="relative">
                       <Briefcase size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                       <input className={`${inputCls} pl-9`} value={form.designation ?? ''} onChange={(e) => setField('designation', e.target.value)} placeholder="CTO / IT Manager" />
+                    </div>
+                  </Field>
+                  <Field label="Distributor">
+                    <div className="relative">
+                      <Truck size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input className={`${inputCls} pl-9`} value={form.distributor ?? ''} onChange={(e) => setField('distributor', e.target.value)} placeholder="Distributor name" />
+                    </div>
+                  </Field>
+                  <Field label="Account manager name">
+                    <div className="relative">
+                      <UserCheck size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input className={`${inputCls} pl-9`} value={form.account_manager_name ?? ''} onChange={(e) => setField('account_manager_name', e.target.value)} placeholder="Manager name" />
+                    </div>
+                  </Field>
+                  <Field label="Account manager email">
+                    <div className="relative">
+                      <Mail size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input type="email" className={`${inputCls} pl-9`} value={form.account_manager_email ?? ''} onChange={(e) => setField('account_manager_email', e.target.value)} placeholder="manager@company.com" />
                     </div>
                   </Field>
                   <Field label={<span>Email <span className="text-red-500">*</span></span>}>
@@ -382,6 +439,40 @@ export default function CustomerDetailPage() {
                 </div>
               </section>
 
+              {/* modules */}
+              <section>
+                <div className="mb-3 flex items-center gap-2.5">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand-teal/10 text-brand-teal-dark">
+                    <Boxes size={15} />
+                  </span>
+                  <div>
+                    <h3 className="font-display text-sm font-bold text-navy-900">Modules</h3>
+                    <p className="text-[11px] text-slate-400">Publish this customer to other modules</p>
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-4 transition-colors hover:border-brand-teal/40">
+                    <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-teal" checked={enrollBilling} onChange={(e) => setEnrollBilling(e.target.checked)} />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 font-display text-sm font-bold text-navy-900">
+                        <CreditCard size={14} className="text-brand-teal" /> Billing Customer
+                      </div>
+                      <p className="mt-1 text-xs text-slate-400">Create a billing profile from this customer's details so it appears under Billing Customer.</p>
+                      {billingProfile && <span className="mt-1 inline-block text-[11px] font-semibold text-green-600">Profile linked</span>}
+                    </div>
+                  </label>
+                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-4 transition-colors hover:border-brand-teal/40">
+                    <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-teal" checked={!!form.manage_services} onChange={(e) => setField('manage_services', e.target.checked)} />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 font-display text-sm font-bold text-navy-900">
+                        <Boxes size={14} className="text-brand-teal" /> Manage Services
+                      </div>
+                      <p className="mt-1 text-xs text-slate-400">Show this customer in the Manage Services module.</p>
+                    </div>
+                  </label>
+                </div>
+              </section>
+
               {/* aws & billing */}
               <section className="rounded-2xl border border-amber-200/70 bg-gradient-to-br from-amber-50/70 to-orange-50/50 p-5">
                 <div className="mb-3 flex items-center gap-2.5">
@@ -455,8 +546,8 @@ export default function CustomerDetailPage() {
                 >
                   Cancel
                 </Button>
-                <Button disabled={updateMutation.isPending} type="submit">
-                  {updateMutation.isPending ? 'Saving…' : 'Save changes'}
+                <Button disabled={saveMutation.isPending} type="submit">
+                  {saveMutation.isPending ? 'Saving…' : 'Save changes'}
                 </Button>
               </div>
             </form>
@@ -473,6 +564,16 @@ function DetailsTab({ customerId }: { customerId: number }) {
     queryFn: () => customerApi.get(customerId),
   })
   const { data: lookups } = useQuery({ queryKey: ['lookups'], queryFn: customerApi.lookups })
+  const { data: billingProfile } = useQuery({
+    queryKey: ['billing-customer-for', customerId],
+    queryFn: async () => {
+      try {
+        return await billingApi.customerByCustomer(customerId)
+      } catch {
+        return null
+      }
+    },
+  })
 
   if (!customer) return null
 
@@ -514,6 +615,13 @@ function DetailsTab({ customerId }: { customerId: number }) {
           <Row icon={Users} label="Customer name">{customer.customer_name}</Row>
           <Row icon={Building2} label="Company / account">{customer.account_name ?? '—'}</Row>
           <Row icon={Briefcase} label="Designation">{customer.designation ?? '—'}</Row>
+          <Row icon={Truck} label="Distributor">{customer.distributor ?? '—'}</Row>
+          <Row icon={UserCheck} label="Account manager">{customer.account_manager_name ?? '—'}</Row>
+          <Row icon={Mail} label="Account manager email">
+            {customer.account_manager_email ? (
+              <a className="font-medium text-brand-teal-dark hover:underline" href={`mailto:${customer.account_manager_email}`}>{customer.account_manager_email}</a>
+            ) : '—'}
+          </Row>
           <Row icon={Mail} label="Email">
             {customer.email ? (
               <a className="font-medium text-brand-teal-dark hover:underline" href={`mailto:${customer.email}`}>{customer.email}</a>
@@ -552,6 +660,16 @@ function DetailsTab({ customerId }: { customerId: number }) {
           </Row>
           <Row icon={UserCheck} label="Assigned to">{assignee?.username ?? 'Unassigned'}</Row>
           <Row icon={FileText} label="Opportunity ID">{customer.opportunity_id ?? '—'}</Row>
+          <Row icon={CreditCard} label="Billing customer">
+            {billingProfile ? (
+              <Link to="/billing" className="font-semibold text-brand-teal-dark hover:underline">Yes — open billing</Link>
+            ) : 'No'}
+          </Row>
+          <Row icon={Boxes} label="Manage services">
+            {customer.manage_services ? (
+              <Link to="/services" className="font-semibold text-brand-teal-dark hover:underline">Yes — open services</Link>
+            ) : 'No'}
+          </Row>
           <Row icon={CalendarClock} label="Next action planned">{customer.next_action_planned ?? '—'}</Row>
         </Sec>
 

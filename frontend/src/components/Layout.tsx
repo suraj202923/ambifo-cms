@@ -1,7 +1,9 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   Bot,
+  Boxes,
   CalendarClock,
+  CreditCard,
   FileText,
   LayoutDashboard,
   Mail,
@@ -21,6 +23,8 @@ const NAV_SECTIONS = [
       { to: '/', label: 'Dashboard', icon: LayoutDashboard },
       { to: '/customers', label: 'Opportunity', icon: Users },
       { to: '/leads', label: 'Leads', icon: Target },
+      { to: '/billing', label: 'Billing Customer', icon: CreditCard },
+      { to: '/services', label: 'Manage Services', icon: Boxes },
     ],
   },
   {

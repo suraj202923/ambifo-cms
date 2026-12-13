@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Mail, Plus, Send, Trash2, Copy, Settings, UserMinus, RefreshCcw, Eye, X, Lock, ChevronLeft, ChevronRight, Search, AlertCircle, Clock, FileSpreadsheet, Check, AlertTriangle, Download } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { FileText, Mail, Plus, Send, Trash2, Copy, Settings, UserMinus, RefreshCcw, Eye, X, Lock, ChevronLeft, ChevronRight, Search, AlertCircle, Clock, FileSpreadsheet, Check, AlertTriangle, Download, UserPlus } from 'lucide-react'
 import { emailApi } from '../api'
 import type { EmailCsvExecution, EmailCsvResult, EmailLog, EmailTemplate } from '../api/types'
 import { Badge, Button, EmptyState, Field, inputCls, PageHead, Panel, selectCls, Spinner } from '../components/ui'
@@ -1079,8 +1080,8 @@ function LogsTab() {
 
   const kpis = useMemo(() => {
     const s = stats.data
-    if (!s) return { total: 0, sent: 0, failed: 0, queued: 0, processing: 0, devMode: 0 }
-    return { total: s.total, sent: s.sent, failed: s.failed, queued: s.queued, processing: s.processing, devMode: s.dev_mode }
+    if (!s) return { total: 0, sent: 0, failed: 0, queued: 0, processing: 0 }
+    return { total: s.total, sent: s.sent, failed: s.failed, queued: s.queued, processing: s.processing }
   }, [stats.data])
 
   const retryMutation = useMutation({
@@ -1099,6 +1100,18 @@ function LogsTab() {
     },
   })
 
+  const convertMutation = useMutation({
+    mutationFn: (logId: number) => emailApi.convertToLead(logId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['email-logs'] })
+      queryClient.invalidateQueries({ queryKey: ['email-log-stats'] })
+      queryClient.invalidateQueries({ queryKey: ['leads'] })
+      queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
+      queryClient.invalidateQueries({ queryKey: ['customers'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+  })
+
   const totalPages = Math.max(1, Math.ceil((logs.data?.total ?? 0) / LOG_PAGE_SIZE))
   const items = logs.data?.items ?? []
 
@@ -1112,16 +1125,15 @@ function LogsTab() {
   ]
 
   const kpiStrip = [
-    { label: 'Total sends', value: kpis.total, sub: `${kpis.sent} sent · ${kpis.devMode} dev · ${kpis.failed} failed`, icon: Send, bg: 'from-brand-teal to-brand-teal-dark' },
+    { label: 'Total sends', value: kpis.total, sub: `${kpis.sent} sent · ${kpis.failed} failed`, icon: Send, bg: 'from-brand-teal to-brand-teal-dark' },
     { label: 'Sent', value: kpis.sent, sub: kpis.sent > 0 ? `${Math.round((kpis.total ? kpis.sent / kpis.total : 0) * 100)}% of total` : 'no SMTP sent yet', icon: Mail, bg: 'from-green-500 to-emerald-600' },
     { label: 'Failed', value: kpis.failed, sub: 'need attention', icon: AlertCircle, bg: 'from-red-500 to-rose-600' },
     { label: 'Queued', value: kpis.queued + kpis.processing, sub: `${kpis.queued} queued · ${kpis.processing} processing`, icon: Clock, bg: 'from-navy-700 to-navy-900' },
-    { label: 'Dev mode', value: kpis.devMode, sub: kpis.devMode > 0 ? `${kpis.devMode} emails logged` : 'no SMTP · logged only', icon: FileText, bg: 'from-amber-400 to-orange-500' },
   ]
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {kpiStrip.map((k) => {
           const Icon = k.icon
           return (
@@ -1211,6 +1223,15 @@ function LogsTab() {
                         <button className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-brand-teal/10 hover:text-brand-teal-dark" title="View email" onClick={() => setViewing(l)}>
                           <Eye size={15} />
                         </button>
+                        {l.lead_id ? (
+                          <Link to="/leads" className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-display text-xs font-bold text-brand-teal-dark transition-colors hover:bg-brand-teal/10" title={`Linked to lead #${l.lead_id}`}>
+                            <UserPlus size={12} /> Lead
+                          </Link>
+                        ) : l.recipient_email ? (
+                          <Button variant="ghost" className="!px-2 !py-1 text-xs" disabled={convertMutation.isPending} onClick={() => convertMutation.mutate(l.id)}>
+                            <UserPlus size={12} /> {convertMutation.isPending ? 'Creating…' : 'Lead'}
+                          </Button>
+                        ) : null}
                         {l.status === 'failed' && (
                           <Button variant="ghost" className="!px-2 !py-1 text-xs" disabled={retryMutation.isPending} onClick={() => retryMutation.mutate(l.id)}>
                             <RefreshCcw size={12} /> Retry
@@ -1273,6 +1294,8 @@ function LogsTab() {
               <Badge tone={logStatusTone(viewing.status)}>{viewing.status}</Badge>
               <Badge tone="neutral">{viewing.queue_status}</Badge>
               <Badge tone="neutral">{viewing.email_type}</Badge>
+              {viewing.replied_at && <Badge tone="green">Replied</Badge>}
+              {viewing.lead_id && <Badge tone="navy">Lead #{viewing.lead_id}</Badge>}
               <span className="text-xs text-slate-400" title={new Date(viewing.created_at).toLocaleString()}>{formatRelative(viewing.created_at)}</span>
             </div>
 

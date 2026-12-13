@@ -8,6 +8,8 @@ import DashboardPage from './pages/DashboardPage'
 import CustomersPage from './pages/CustomersPage'
 import CustomerDetailPage from './pages/CustomerDetailPage'
 import LeadsPage from './pages/LeadsPage'
+import BillingPage from './pages/BillingPage'
+import ServicesPage from './pages/ServicesPage'
 import EmailPage from './pages/EmailPage'
 import DocumentsPage from './pages/DocumentsPage'
 import DiagramsPage from './pages/DiagramsPage'
@@ -54,6 +56,8 @@ export default function App() {
               <Route path="/customers" element={<CustomersPage />} />
               <Route path="/customers/:id" element={<CustomerDetailPage />} />
               <Route path="/leads" element={<LeadsPage />} />
+              <Route path="/billing" element={<BillingPage />} />
+              <Route path="/services" element={<ServicesPage />} />
               <Route path="/email" element={<EmailPage />} />
               <Route path="/documents" element={<DocumentsPage />} />
               <Route path="/diagrams" element={<DiagramsPage />} />

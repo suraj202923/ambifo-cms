@@ -15,6 +15,7 @@ from .routers import (
     admin,
     ai,
     auth,
+    billing,
     config,
     customers,
     dashboard,
@@ -49,7 +50,13 @@ async def lifespan(app: FastAPI):
         ensure_column("customer_diagrams", "aws_calculator_link", "VARCHAR(500)")
         ensure_column("customers", "designation", "VARCHAR(120)")
         ensure_column("customers", "sr_no", "INTEGER")
+        ensure_column("customers", "distributor", "VARCHAR(160)")
+        ensure_column("customers", "account_manager_name", "VARCHAR(160)")
+        ensure_column("customers", "account_manager_email", "VARCHAR(255)")
+        ensure_column("customers", "manage_services", "BOOLEAN DEFAULT FALSE")
         ensure_column("email_bulk_csv_executions", "scheduled_at", "TIMESTAMP WITH TIME ZONE")
+        ensure_column("email_logs", "replied_at", "TIMESTAMP WITH TIME ZONE")
+        ensure_column("email_logs", "lead_id", "INTEGER")
         db = SessionLocal()
         try:
             seed_lookups(db)
@@ -138,6 +145,7 @@ def create_app() -> FastAPI:
     app.include_router(config.router)
     app.include_router(customers.router)
     app.include_router(leads.router)
+    app.include_router(billing.router)
     app.include_router(dashboard.router)
     app.include_router(imports.router)
     app.include_router(email.router)

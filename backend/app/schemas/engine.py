@@ -105,7 +105,13 @@ class EmailLogOut(BaseModel):
     queue_status: str
     error_message: str | None = None
     retry_count: int
+    replied_at: datetime | None = None
+    lead_id: int | None = None
     created_at: datetime
+
+
+class EmailLogReplyIn(BaseModel):
+    replied: bool = True
 
 
 class EmailLogPageOut(BaseModel):
@@ -122,6 +128,7 @@ class EmailLogStatsOut(BaseModel):
     failed: int
     queued: int
     processing: int
+    replied: int = 0
 
 
 class EmailSettingsOut(BaseModel):

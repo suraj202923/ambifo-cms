@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { BadgeDollarSign, Briefcase, Building2, Calculator, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, Cloud, CreditCard, Download, ExternalLink, FileSpreadsheet, FileText, GitBranch, Globe, Layers, Mail, MapPin, MessageSquareText, Pencil, Phone, Plus, Square, Tag, Trash2, TrendingUp, Trophy, Upload, UserCheck, Users, X } from 'lucide-react'
-import { customerApi, diagramApi, documentApi, importApi } from '../api'
+import { BadgeDollarSign, Boxes, Briefcase, Building2, Calculator, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, Cloud, CreditCard, Download, ExternalLink, FileSpreadsheet, FileText, GitBranch, Globe, Layers, Mail, MapPin, MessageSquareText, Pencil, Phone, Plus, Square, Tag, Trash2, TrendingUp, Trophy, Truck, Upload, UserCheck, Users, X } from 'lucide-react'
+import { billingApi, customerApi, diagramApi, documentApi, importApi } from '../api'
 import type { Customer, CustomerCreate, CustomerStats, Lookups } from '../api/types'
 import { Badge, Button, EmptyState, Field, inputCls, PageHead, selectCls, Spinner } from '../components/ui'
 import { buildStarterXml } from '../lib/drawio'
@@ -21,6 +21,10 @@ const EMPTY_FORM: CustomerCreate = {
   email: '',
   phone: '',
   city: '',
+  distributor: '',
+  account_manager_name: '',
+  account_manager_email: '',
+  manage_services: false,
   cloud: '',
   segment: '',
   deal_status: '',
@@ -43,6 +47,10 @@ function toForm(c: Customer): CustomerCreate {
     email: c.email,
     phone: c.phone,
     city: c.city,
+    distributor: c.distributor,
+    account_manager_name: c.account_manager_name,
+    account_manager_email: c.account_manager_email,
+    manage_services: c.manage_services,
     cloud: c.cloud,
     segment: c.segment,
     deal_status: c.deal_status,
@@ -64,6 +72,7 @@ export default function CustomersPage() {
   const [showForm, setShowForm] = useState(false)
   const [editing, setEditing] = useState<Customer | null>(null)
   const [form, setForm] = useState<CustomerCreate>(EMPTY_FORM)
+  const [enrollBilling, setEnrollBilling] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [autoNote, setAutoNote] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
@@ -92,17 +101,52 @@ export default function CustomersPage() {
     queryKey: ['customer-stats'],
     queryFn: () => customerApi.stats(),
   })
+  const { data: billingProfiles } = useQuery({
+    queryKey: ['billing-customers'],
+    queryFn: () => billingApi.customers(),
+  })
 
   const createMutation = useMutation({
-    mutationFn: (payload: CustomerCreate) =>
-      editing ? customerApi.update(editing.id, payload) : customerApi.create(payload),
+    mutationFn: async (payload: CustomerCreate) => {
+      const saved = editing
+        ? await customerApi.update(editing.id, payload)
+        : await customerApi.create(payload)
+      const existing = billingProfiles?.find((b) => b.customer_id === saved.id) ?? null
+      try {
+        if (enrollBilling && !existing) {
+          await billingApi.createCustomer({
+            customer_id: saved.id,
+            company_name: payload.account_name || payload.customer_name,
+            billing_email: (payload.email ?? '').trim() || null,
+            billing_phone: (payload.phone ?? '').trim() || null,
+            address_line1: (payload.main_page_address ?? '').trim() || null,
+            city: (payload.city ?? '').trim() || null,
+            payment_terms: 'Net 30',
+            currency: 'USD',
+          })
+        } else if (!enrollBilling && existing) {
+          await billingApi.deleteCustomer(existing.id)
+        }
+      } catch (e) {
+        setAutoNote(
+          e instanceof Error
+            ? `Customer saved, but billing sync failed: ${e.message}`
+            : 'Customer saved, but billing sync failed',
+        )
+      }
+      return saved
+    },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['customers'] })
       queryClient.invalidateQueries({ queryKey: ['customer-stats'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['billing-customers'] })
+      queryClient.invalidateQueries({ queryKey: ['billing-stats'] })
+      queryClient.invalidateQueries({ queryKey: ['billing-managed-customers'] })
       setShowForm(false)
       setEditing(null)
       setForm(EMPTY_FORM)
+      setEnrollBilling(false)
       if (!editing && data?.id && (data.aws_calculator_link ?? '').trim()) {
         void autoCreateArchitecture(data.id, data.customer_name, data.aws_calculator_link as string)
       }
@@ -223,6 +267,7 @@ export default function CustomersPage() {
   function openCreate() {
     setEditing(null)
     setForm(EMPTY_FORM)
+    setEnrollBilling(false)
     setFormError(null)
     setShowForm((v) => !v)
   }
@@ -230,6 +275,7 @@ export default function CustomersPage() {
   function startEdit(c: Customer) {
     setEditing(c)
     setForm(toForm(c))
+    setEnrollBilling(!!billingProfiles?.some((b) => b.customer_id === c.id))
     setFormError(null)
     setShowForm(true)
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -409,6 +455,24 @@ export default function CustomersPage() {
                     <input className={`${inputCls} pl-9`} value={form.designation ?? ''} onChange={(e) => set('designation', e.target.value)} placeholder="CTO / IT Manager" />
                   </div>
                 </Field>
+                <Field label="Distributor">
+                  <div className="relative">
+                    <Truck size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input className={`${inputCls} pl-9`} value={form.distributor ?? ''} onChange={(e) => set('distributor', e.target.value)} placeholder="Distributor name" />
+                  </div>
+                </Field>
+                <Field label="Account manager">
+                  <div className="relative">
+                    <UserCheck size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input className={`${inputCls} pl-9`} value={form.account_manager_name ?? ''} onChange={(e) => set('account_manager_name', e.target.value)} placeholder="Manager name" />
+                  </div>
+                </Field>
+                <Field label="Account manager email">
+                  <div className="relative">
+                    <Mail size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input type="email" className={`${inputCls} pl-9`} value={form.account_manager_email ?? ''} onChange={(e) => set('account_manager_email', e.target.value)} placeholder="manager@company.com" />
+                  </div>
+                </Field>
                 <Field label={<span>Email <span className="text-red-500">*</span></span>}>
                   <div className="relative">
                     <Mail size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -502,6 +566,42 @@ export default function CustomersPage() {
                     <input className={`${inputCls} pl-9`} value={form.next_action_planned ?? ''} onChange={(e) => set('next_action_planned', e.target.value)} placeholder="Follow-up call on…" />
                   </div>
                 </Field>
+              </div>
+            </section>
+
+            {/* modules */}
+            <section>
+              <div className="mb-3 flex items-center gap-2.5">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand-teal/10 text-brand-teal-dark">
+                  <Boxes size={15} />
+                </span>
+                <div>
+                  <h3 className="font-display text-sm font-bold text-navy-900">Modules</h3>
+                  <p className="text-[11px] text-slate-400">Publish this customer to other modules</p>
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-4 transition-colors hover:border-brand-teal/40">
+                  <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-teal" checked={enrollBilling} onChange={(e) => setEnrollBilling(e.target.checked)} />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 font-display text-sm font-bold text-navy-900">
+                      <CreditCard size={14} className="text-brand-teal" /> Billing Customer
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">Create a billing profile from this customer's details so it appears under Billing Customer.</p>
+                    {!!editing && billingProfiles?.some((b) => b.customer_id === editing.id) && (
+                      <span className="mt-1 inline-block text-[11px] font-semibold text-green-600">Profile linked</span>
+                    )}
+                  </div>
+                </label>
+                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-4 transition-colors hover:border-brand-teal/40">
+                  <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-teal" checked={!!form.manage_services} onChange={(e) => set('manage_services', e.target.checked)} />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 font-display text-sm font-bold text-navy-900">
+                      <Boxes size={14} className="text-brand-teal" /> Manage Services
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">Show this customer in the Manage Services module.</p>
+                  </div>
+                </label>
               </div>
             </section>
 

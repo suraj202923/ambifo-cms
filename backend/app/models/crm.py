@@ -33,6 +33,12 @@ class Customer(IDMixin, TimestampMixin, Base):
     main_page_address: Mapped[str | None] = mapped_column(String(255), nullable=True)
     billing: Mapped[str | None] = mapped_column(String(255), nullable=True)
     city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    distributor: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    account_manager_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    account_manager_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    manage_services: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
     aws_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     aws_calculator_link: Mapped[str | None] = mapped_column(String(255), nullable=True)
     opportunity_id: Mapped[str | None] = mapped_column(String(120), nullable=True)

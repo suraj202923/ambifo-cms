@@ -9,6 +9,21 @@ import type {
   LeadCreate,
   LeadUpdate,
   LeadStats,
+  BillingCustomer,
+  BillingCustomerCreate,
+  BillingCustomerUpdate,
+  Service,
+  ServiceCreate,
+  ServiceUpdate,
+  Subscription,
+  SubscriptionCreate,
+  SubscriptionUpdate,
+  Invoice,
+  InvoiceCreate,
+  InvoiceUpdate,
+  BillingStats,
+  AvailableCustomer,
+  ManagedCustomer,
   DashboardData,
   Lookups,
   Financial,
@@ -126,7 +141,65 @@ export const leadApi = {
     api<Lead>(`/api/leads/${id}`, { method: 'PUT', body: payload }),
 remove: (id: number) => api<void>(`/api/leads/${id}`, { method: 'DELETE' }),
   convert: (id: number) =>
-    api<CustomerCreate>(`/api/leads/${id}/convert`, { method: 'POST', body: {} }),
+    api<Customer>(`/api/leads/${id}/convert`, { method: 'POST', body: {} }),
+}
+
+export const billingApi = {
+  stats: () => api<BillingStats>('/api/billing/stats'),
+  customers: (search?: string) => {
+    const qs = search && search.trim() ? `?search=${encodeURIComponent(search.trim())}` : ''
+    return api<BillingCustomer[]>(`/api/billing/customers${qs}`)
+  },
+  availableCustomers: () => api<AvailableCustomer[]>('/api/billing/customers/available'),
+  managedCustomers: () => api<ManagedCustomer[]>('/api/billing/managed-customers'),
+  customer: (id: number) => api<BillingCustomer>(`/api/billing/customers/${id}`),
+  customerByCustomer: (customerId: number) =>
+    api<BillingCustomer>(`/api/billing/customers/by-customer/${customerId}`),
+  createCustomer: (payload: BillingCustomerCreate) =>
+    api<BillingCustomer>('/api/billing/customers', { method: 'POST', body: payload }),
+  updateCustomer: (id: number, payload: BillingCustomerUpdate) =>
+    api<BillingCustomer>(`/api/billing/customers/${id}`, { method: 'PUT', body: payload }),
+  deleteCustomer: (id: number) => api<void>(`/api/billing/customers/${id}`, { method: 'DELETE' }),
+
+  services: (params?: { search?: string; category?: string; activeOnly?: boolean }) => {
+    const query = new URLSearchParams()
+    if (params?.search) query.set('search', params.search)
+    if (params?.category) query.set('category', params.category)
+    if (params?.activeOnly) query.set('active_only', 'true')
+    const qs = query.toString()
+    return api<Service[]>(qs ? `/api/billing/services?${qs}` : '/api/billing/services')
+  },
+  createService: (payload: ServiceCreate) =>
+    api<Service>('/api/billing/services', { method: 'POST', body: payload }),
+  updateService: (id: number, payload: ServiceUpdate) =>
+    api<Service>(`/api/billing/services/${id}`, { method: 'PUT', body: payload }),
+  deleteService: (id: number) => api<void>(`/api/billing/services/${id}`, { method: 'DELETE' }),
+
+  subscriptions: (params?: { billingCustomerId?: number; status?: string }) => {
+    const query = new URLSearchParams()
+    if (params?.billingCustomerId != null) query.set('billing_customer_id', String(params.billingCustomerId))
+    if (params?.status) query.set('status', params.status)
+    const qs = query.toString()
+    return api<Subscription[]>(qs ? `/api/billing/subscriptions?${qs}` : '/api/billing/subscriptions')
+  },
+  createSubscription: (payload: SubscriptionCreate) =>
+    api<Subscription>('/api/billing/subscriptions', { method: 'POST', body: payload }),
+  updateSubscription: (id: number, payload: SubscriptionUpdate) =>
+    api<Subscription>(`/api/billing/subscriptions/${id}`, { method: 'PUT', body: payload }),
+  deleteSubscription: (id: number) => api<void>(`/api/billing/subscriptions/${id}`, { method: 'DELETE' }),
+
+  invoices: (params?: { billingCustomerId?: number; status?: string }) => {
+    const query = new URLSearchParams()
+    if (params?.billingCustomerId != null) query.set('billing_customer_id', String(params.billingCustomerId))
+    if (params?.status) query.set('status', params.status)
+    const qs = query.toString()
+    return api<Invoice[]>(qs ? `/api/billing/invoices?${qs}` : '/api/billing/invoices')
+  },
+  createInvoice: (payload: InvoiceCreate) =>
+    api<Invoice>('/api/billing/invoices', { method: 'POST', body: payload }),
+  updateInvoice: (id: number, payload: InvoiceUpdate) =>
+    api<Invoice>(`/api/billing/invoices/${id}`, { method: 'PUT', body: payload }),
+  deleteInvoice: (id: number) => api<void>(`/api/billing/invoices/${id}`, { method: 'DELETE' }),
 }
 
 export const dashboardApi = {
@@ -162,6 +235,10 @@ export const emailApi = {
     )
   },
   stats: () => api<EmailLogStats>('/api/email/stats'),
+  markReplied: (logId: number, replied = true) =>
+    api<EmailLog>(`/api/email/logs/${logId}/reply`, { method: 'POST', body: { replied } }),
+  convertToLead: (logId: number) =>
+    api<Lead>(`/api/email/logs/${logId}/convert-to-lead`, { method: 'POST', body: {} }),
   retryLog: (logId: number) =>
     api<EmailLog>(`/api/email/logs/${logId}/retry`, { method: 'POST', body: {} }),
   resendLog: (logId: number) =>

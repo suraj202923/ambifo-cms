@@ -36,6 +36,10 @@ export interface Customer {
   main_page_address: string | null
   billing: string | null
   city: string | null
+  distributor: string | null
+  account_manager_name: string | null
+  account_manager_email: string | null
+  manage_services: boolean
   aws_id: string | null
   aws_calculator_link: string | null
   opportunity_id: string | null
@@ -106,8 +110,11 @@ export interface Lead {
   lead_status: string
   last_emailed_at: string | null
   last_email_status: string | null
-converted_at: string | null
+  converted_at: string | null
   converted_customer_id: number | null
+  source_log_id: number | null
+  source_log_subject: string | null
+  source_log_sent_at: string | null
   created_at: string
   updated_at: string
 }
@@ -184,6 +191,8 @@ export interface EmailLog {
   queue_status: string
   error_message: string | null
   retry_count: number
+  replied_at: string | null
+  lead_id: number | null
   created_at: string
 }
 
@@ -194,6 +203,7 @@ export interface EmailLogStats {
   failed: number
   queued: number
   processing: number
+  replied: number
 }
 
 export interface EmailCsvResult {
@@ -456,6 +466,163 @@ export interface AvailabilityFormSubmit {
   option_3_at: string
 extra_recipients?: string | null
   customer_note?: string | null
+}
+
+// ------------------------------------------------------------------ Billing & Services
+export interface BillingCustomer {
+  id: number
+  customer_id: number
+  customer_name: string | null
+  customer_email: string | null
+  company_name: string | null
+  billing_email: string | null
+  billing_phone: string | null
+  address_line1: string | null
+  address_line2: string | null
+  city: string | null
+  state: string | null
+  postal_code: string | null
+  country: string | null
+  tax_id: string | null
+  payment_terms: string
+  currency: string
+  po_required: boolean
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface BillingCustomerCreate {
+  customer_id: number
+  company_name?: string | null
+  billing_email?: string | null
+  billing_phone?: string | null
+  address_line1?: string | null
+  address_line2?: string | null
+  city?: string | null
+  state?: string | null
+  postal_code?: string | null
+  country?: string | null
+  tax_id?: string | null
+  payment_terms?: string
+  currency?: string
+  po_required?: boolean
+  notes?: string | null
+}
+
+export type BillingCustomerUpdate = Partial<Omit<BillingCustomerCreate, 'customer_id'>>
+
+export interface Service {
+  id: number
+  name: string
+  description: string | null
+  category: string | null
+  unit_price: number
+  billing_interval: string
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface ServiceCreate {
+  name: string
+  description?: string | null
+  category?: string | null
+  unit_price?: number
+  billing_interval?: string
+  is_active?: boolean
+}
+
+export type ServiceUpdate = Partial<ServiceCreate>
+
+export interface Subscription {
+  id: number
+  billing_customer_id: number
+  service_id: number
+  service_name: string | null
+  billing_customer_name: string | null
+  quantity: number
+  unit_price: number | null
+  status: string
+  start_date: string | null
+  end_date: string | null
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface SubscriptionCreate {
+  billing_customer_id: number
+  service_id: number
+  quantity?: number
+  unit_price?: number | null
+  status?: string
+  start_date?: string | null
+  end_date?: string | null
+  notes?: string | null
+}
+
+export type SubscriptionUpdate = Partial<SubscriptionCreate>
+
+export interface Invoice {
+  id: number
+  number: string
+  billing_customer_id: number
+  billing_customer_name: string | null
+  subscription_id: number | null
+  subscription_label: string | null
+  issue_date: string | null
+  due_date: string | null
+  subtotal: number
+  tax: number
+  total: number
+  status: string
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface InvoiceCreate {
+  number?: string | null
+  billing_customer_id: number
+  subscription_id?: number | null
+  issue_date?: string | null
+  due_date?: string | null
+  subtotal?: number
+  tax?: number
+  total?: number | null
+  status?: string
+  notes?: string | null
+}
+
+export type InvoiceUpdate = Partial<InvoiceCreate>
+
+export interface ManagedCustomer {
+  id: number
+  customer_name: string
+  account_name: string | null
+  email: string | null
+  phone: string | null
+  city: string | null
+  distributor: string | null
+  account_manager_name: string | null
+  account_manager_email: string | null
+  billing_customer_id: number | null
+}
+
+export interface BillingStats {
+  billing_customers: number
+  services: number
+  active_subscriptions: number
+  invoices: number
+  outstanding_total: number
+  paid_total: number
+}
+
+export interface AvailableCustomer {
+  id: number
+  customer_name: string
+  email: string
 }
 
 // ------------------------------------------------------------------ Configuration

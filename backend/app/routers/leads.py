@@ -8,11 +8,38 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..deps import get_current_user
 from ..models.crm import Customer, Lead
+from ..models.email import EmailLog
 from ..models.user import User
-from ..schemas.crm import CustomerCreate, LeadCreate, LeadOut, LeadUpdate
+from ..schemas.crm import CustomerOut, LeadCreate, LeadOut, LeadUpdate
 from ..services.numbering import assign_sr_no
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
+
+
+def _attach_source_logs(db: Session, leads: list[Lead]) -> list[LeadOut]:
+    """Attach the originating email log (if any) to each serialized lead."""
+    ids = [lead.id for lead in leads]
+    latest: dict[int, EmailLog] = {}
+    if ids:
+        logs = (
+            db.query(EmailLog)
+            .filter(EmailLog.lead_id.in_(ids))
+            .order_by(EmailLog.created_at.desc())
+            .all()
+        )
+        for log in logs:
+            if log.lead_id is not None and log.lead_id not in latest:
+                latest[log.lead_id] = log
+    out: list[LeadOut] = []
+    for lead in leads:
+        item = LeadOut.model_validate(lead)
+        log = latest.get(lead.id)
+        if log is not None:
+            item.source_log_id = log.id
+            item.source_log_subject = log.subject
+            item.source_log_sent_at = log.created_at
+        out.append(item)
+    return out
 
 
 @router.get("", response_model=list[LeadOut])
@@ -38,7 +65,7 @@ def list_leads(
     if lead_status:
         q = q.filter(Lead.lead_status == lead_status)
     q = q.order_by(Lead.created_at.desc()).limit(limit).offset(offset)
-    return q.all()
+    return _attach_source_logs(db, q.all())
 
 
 @router.post("", response_model=LeadOut, status_code=status.HTTP_201_CREATED)
@@ -98,7 +125,7 @@ def get_lead(
     lead = db.get(Lead, lead_id)
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
-    return lead
+    return _attach_source_logs(db, [lead])[0]
 
 
 @router.put("/{lead_id}", response_model=LeadOut)
@@ -115,7 +142,7 @@ def update_lead(
         setattr(lead, field, value)
     db.commit()
     db.refresh(lead)
-    return lead
+    return _attach_source_logs(db, [lead])[0]
 
 
 @router.delete("/{lead_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -131,16 +158,23 @@ def delete_lead(
     db.commit()
 
 
-@router.post("/{lead_id}/convert", response_model=CustomerCreate, status_code=status.HTTP_201_CREATED)
+@router.post("/{lead_id}/convert", response_model=CustomerOut, status_code=status.HTTP_201_CREATED)
 def convert_lead(
     lead_id: int,
     db: Session = Depends(get_db),
     _user: User = Depends(get_current_user),
 ):
-    """Convert a lead into a customer."""
+    """Convert a qualified lead into a customer opportunity."""
     lead = db.get(Lead, lead_id)
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
+    if lead.converted_customer_id is not None:
+        raise HTTPException(status_code=409, detail="Lead is already converted to an opportunity")
+    if lead.lead_status != "qualified":
+        raise HTTPException(
+            status_code=400,
+            detail="Lead must be qualified before converting to an opportunity",
+        )
 
     email = lead.email or f"lead{lead.id}.{uuid.uuid4().hex[:6]}@noreply.example"
     if db.query(Customer).filter(Customer.email == email).first():

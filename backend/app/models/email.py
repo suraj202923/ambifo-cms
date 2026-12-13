@@ -39,6 +39,10 @@ class EmailLog(IDMixin, Base):
     csv_execution_id: Mapped[int | None] = mapped_column(
         ForeignKey("email_bulk_csv_executions.id"), nullable=True, index=True
     )
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("leads.id"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     csv_execution: Mapped["EmailBulkCsvExecution | None"] = relationship(
