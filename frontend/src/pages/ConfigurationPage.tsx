@@ -143,7 +143,14 @@ function SmtpConfig() {
     },
   })
 
-  const test = useMutation({ mutationFn: (to: string) => emailApi.testSmtp(to) })
+  const test = useMutation({
+    mutationFn: (to: string) => emailApi.testSmtp(to),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['leads'] })
+      qc.invalidateQueries({ queryKey: ['lead-stats'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+  })
   const [testTo, setTestTo] = useState('')
 
   const f = (k: string) => (k in form ? form[k] : data ? (data as any)[k] : '')

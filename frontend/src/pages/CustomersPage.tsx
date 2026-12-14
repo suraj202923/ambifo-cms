@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { BadgeDollarSign, Boxes, Briefcase, Building2, Calculator, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, Cloud, CreditCard, Download, ExternalLink, FileSpreadsheet, FileText, GitBranch, Globe, Layers, Mail, MapPin, MessageSquareText, Pencil, Phone, Plus, Square, Tag, Trash2, TrendingUp, Trophy, Truck, Upload, UserCheck, Users, X } from 'lucide-react'
@@ -74,6 +74,8 @@ export default function CustomersPage() {
   const [form, setForm] = useState<CustomerCreate>(EMPTY_FORM)
   const [enrollBilling, setEnrollBilling] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [billMrrFile, setBillMrrFile] = useState<File | null>(null)
+  const billMrrInputRef = useRef<HTMLInputElement>(null)
   const [autoNote, setAutoNote] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [bulkSegment, setBulkSegment] = useState('')
@@ -134,6 +136,16 @@ export default function CustomersPage() {
             : 'Customer saved, but billing sync failed',
         )
       }
+      if (billMrrFile) {
+        try {
+          await documentApi.upload(saved.id, billMrrFile, 'Bill & MRR')
+        } catch (e) {
+          const message = e instanceof Error
+            ? `Customer saved, but Bill & MRR document upload failed: ${e.message}`
+            : 'Customer saved, but Bill & MRR document upload failed'
+          setAutoNote((note) => [note, message].filter(Boolean).join(' '))
+        }
+      }
       return saved
     },
     onSuccess: (data) => {
@@ -143,10 +155,14 @@ export default function CustomersPage() {
       queryClient.invalidateQueries({ queryKey: ['billing-customers'] })
       queryClient.invalidateQueries({ queryKey: ['billing-stats'] })
       queryClient.invalidateQueries({ queryKey: ['billing-managed-customers'] })
+      queryClient.invalidateQueries({ queryKey: ['customer-documents'] })
+      queryClient.invalidateQueries({ queryKey: ['customer-documents', data.id] })
       setShowForm(false)
       setEditing(null)
       setForm(EMPTY_FORM)
       setEnrollBilling(false)
+      setBillMrrFile(null)
+      if (billMrrInputRef.current) billMrrInputRef.current.value = ''
       if (!editing && data?.id && (data.aws_calculator_link ?? '').trim()) {
         void autoCreateArchitecture(data.id, data.customer_name, data.aws_calculator_link as string)
       }
@@ -269,6 +285,8 @@ export default function CustomersPage() {
     setForm(EMPTY_FORM)
     setEnrollBilling(false)
     setFormError(null)
+    setBillMrrFile(null)
+    if (billMrrInputRef.current) billMrrInputRef.current.value = ''
     setShowForm((v) => !v)
   }
 
@@ -277,6 +295,8 @@ export default function CustomersPage() {
     setForm(toForm(c))
     setEnrollBilling(!!billingProfiles?.some((b) => b.customer_id === c.id))
     setFormError(null)
+    setBillMrrFile(null)
+    if (billMrrInputRef.current) billMrrInputRef.current.value = ''
     setShowForm(true)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -637,10 +657,29 @@ export default function CustomersPage() {
                     </a>
                   </div>
                 </Field>
-                <Field label="Billing">
-                  <div className="relative">
-                    <BadgeDollarSign size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input className={`${inputCls} pl-9`} value={form.billing ?? ''} onChange={(e) => set('billing', e.target.value)} placeholder="Invoice / PO details" />
+                <Field label="Bill & MRR">
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <BadgeDollarSign size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input className={`${inputCls} pl-9`} value={form.billing ?? ''} onChange={(e) => set('billing', e.target.value)} placeholder="Invoice / PO details" />
+                    </div>
+                    <input
+                      ref={billMrrInputRef}
+                      type="file"
+                      className="hidden"
+                      onChange={(e) => setBillMrrFile(e.target.files?.[0] ?? null)}
+                    />
+                    <button
+                      type="button"
+                      title="Upload Bill & MRR document"
+                      onClick={() => billMrrInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-300/70 bg-white px-2 py-1 text-[11px] font-semibold text-amber-700 transition-colors hover:bg-amber-50"
+                    >
+                      <Upload size={12} />
+                      <span className="max-w-[180px] truncate">
+                        {billMrrFile ? billMrrFile.name : 'Upload Bill & MRR doc'}
+                      </span>
+                    </button>
                   </div>
                 </Field>
               </div>
@@ -653,7 +692,7 @@ export default function CustomersPage() {
                   <MessageSquareText size={15} />
                 </span>
                 <div>
-                  <h3 className="font-display text-sm font-bold text-navy-900">Notes</h3>
+                  <h3 className="font-display text-sm font-bold text-navy-900">History</h3>
                   <p className="text-[11px] text-slate-400">Internal context for the team</p>
                 </div>
               </div>

@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { FileText, Mail, Plus, Send, Trash2, Copy, Settings, UserMinus, RefreshCcw, Eye, X, Lock, ChevronLeft, ChevronRight, Search, AlertCircle, Clock, FileSpreadsheet, Check, AlertTriangle, Download, UserPlus } from 'lucide-react'
 import { emailApi } from '../api'
 import type { EmailCsvExecution, EmailCsvResult, EmailLog, EmailTemplate } from '../api/types'
 import { Badge, Button, EmptyState, Field, inputCls, PageHead, Panel, selectCls, Spinner } from '../components/ui'
 import { EMAIL_MACROS, EmailMacroPalette } from '../components/EmailMacroPalette'
+
+function invalidateLeadViews(queryClient: QueryClient) {
+  queryClient.invalidateQueries({ queryKey: ['leads'] })
+  queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
+  queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+}
 
 export default function EmailPage() {
   const [tab, setTab] = useState<'templates' | 'compose' | 'csv' | 'logs' | 'settings' | 'unsubscribed'>('logs')
@@ -459,6 +465,7 @@ function TemplatesTab() {
       if (!draft || draft.id === null) throw new Error('Save the template before sending a test')
       return emailApi.testTemplate({ to_email: testEmail, template_id: draft.id, context: sample })
     },
+    onSuccess: () => invalidateLeadViews(queryClient),
   })
 
   const rowBusy = toggleActiveMutation.isPending || duplicateMutation.isPending || deleteMutation.isPending || downloadingId !== null
@@ -934,6 +941,8 @@ function ComposeTab() {
       setPreview(null)
       setForm({ recipient_email: '', template_id: '', subject: '', body: '', varNames: '', cc_emails: '', bcc_emails: '' })
       queryClient.invalidateQueries({ queryKey: ['email-logs'] })
+      queryClient.invalidateQueries({ queryKey: ['email-log-stats'] })
+      invalidateLeadViews(queryClient)
     },
   })
 
@@ -1097,6 +1106,7 @@ function LogsTab() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['email-logs'] })
       queryClient.invalidateQueries({ queryKey: ['email-log-stats'] })
+      invalidateLeadViews(queryClient)
     },
   })
 
@@ -1105,10 +1115,8 @@ function LogsTab() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['email-logs'] })
       queryClient.invalidateQueries({ queryKey: ['email-log-stats'] })
-      queryClient.invalidateQueries({ queryKey: ['leads'] })
-      queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
+      invalidateLeadViews(queryClient)
       queryClient.invalidateQueries({ queryKey: ['customers'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     },
   })
 
@@ -1364,6 +1372,11 @@ function SettingsTab() {
 
   const testMutation = useMutation({
     mutationFn: () => emailApi.testSmtp(testEmail),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['email-logs'] })
+      queryClient.invalidateQueries({ queryKey: ['email-log-stats'] })
+      invalidateLeadViews(queryClient)
+    },
   })
 
   return (
@@ -1465,6 +1478,7 @@ function CsvBulkTab() {
       queryClient.invalidateQueries({ queryKey: ['email-logs'] })
       queryClient.invalidateQueries({ queryKey: ['email-log-stats'] })
       queryClient.invalidateQueries({ queryKey: ['email-csv-executions'] })
+      invalidateLeadViews(queryClient)
     },
     onError: (e) => setError(e instanceof Error ? e.message : 'Upload failed'),
   })
@@ -1485,6 +1499,14 @@ function CsvBulkTab() {
       return active.some((execution) => csvRefetchInterval(execution) === 1200) ? 1200 : 15000
     },
   })
+
+  const csvExecutionComplete = result !== null && !!currentExecution.data && (currentExecution.data.pending ?? 0) === 0
+
+  useEffect(() => {
+    if (!csvExecutionComplete) return
+    invalidateLeadViews(queryClient)
+    queryClient.invalidateQueries({ queryKey: ['email-csv-executions'] })
+  }, [csvExecutionComplete, queryClient])
 
   function resetAll() {
     setFile(null)

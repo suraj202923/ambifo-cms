@@ -51,6 +51,7 @@ from ..services.email_sender import (
     send_html_email,
 )
 from ..services.engine_client import engine_client
+from ..services.lead_sync import context_hint, ensure_lead_from_customer, touch_lead_emailed
 from ..services.messaging import render_macros
 from ..services.settings import (
     get_app_base_url,
@@ -351,6 +352,19 @@ def send_email(
         cc.extend(_alternate_emails(customer))
     cc = list(dict.fromkeys(cc))
 
+    lead = ensure_lead_from_customer(
+        db,
+        email=str(payload.recipient_email),
+        customer=customer,
+        source="email",
+        name_hint=context_hint(context, "customer_name", "lead_name", "name"),
+        company_hint=context_hint(context, "company", "account_name"),
+        phone_hint=context_hint(context, "phone"),
+        city_hint=context_hint(context, "city"),
+    )
+    if lead is not None:
+        touch_lead_emailed(lead, status="queued")
+
     log = EmailLog(
         customer_id=payload.customer_id,
         template_id=payload.template_id,
@@ -363,6 +377,7 @@ def send_email(
         queue_status="queued",
         error_message=None,
         retry_count=0,
+        lead_id=lead.id if lead else None,
         created_at=now(),
     )
     db.add(log)
@@ -424,6 +439,11 @@ def test_smtp_settings(
         "This is a test email from Ambifo CRM. If you received this, your SMTP settings are correct."
     )
     result = send_html_email(db, str(payload.to_email), subject, body)
+    lead = ensure_lead_from_customer(
+        db, email=str(payload.to_email), customer=None, source="email-test"
+    )
+    if lead is not None:
+        touch_lead_emailed(lead, status=result.status)
     log = EmailLog(
         customer_id=None,
         template_id=template.id if template else None,
@@ -435,6 +455,7 @@ def test_smtp_settings(
         queue_status="sync",
         error_message=result.error,
         retry_count=0,
+        lead_id=lead.id if lead else None,
         created_at=now(),
     )
     db.add(log)
@@ -452,11 +473,24 @@ def test_template_email(
     if not template:
         raise HTTPException(status_code=404, detail="Template not found")
     context = payload.context or {}
-    if payload.customer_id:
-        context = {**customer_context(db.get(Customer, payload.customer_id)), **context}
+    customer = db.get(Customer, payload.customer_id) if payload.customer_id else None
+    if customer:
+        context = {**customer_context(customer), **context}
     subject = render_template(template.subject_template, context)
     body = render_template(template.body_template, context)
     result = send_html_email(db, str(payload.to_email), subject, body)
+    lead = ensure_lead_from_customer(
+        db,
+        email=str(payload.to_email),
+        customer=customer,
+        source="email-test",
+        name_hint=context_hint(context, "customer_name", "lead_name", "name"),
+        company_hint=context_hint(context, "company", "account_name"),
+        phone_hint=context_hint(context, "phone"),
+        city_hint=context_hint(context, "city"),
+    )
+    if lead is not None:
+        touch_lead_emailed(lead, status=result.status)
     log = EmailLog(
         customer_id=payload.customer_id,
         template_id=template.id,
@@ -468,6 +502,7 @@ def test_template_email(
         queue_status="sync",
         error_message=result.error,
         retry_count=0,
+        lead_id=lead.id if lead else None,
         created_at=now(),
     )
     db.add(log)
@@ -672,6 +707,12 @@ def resend_email_log(
     source = db.get(EmailLog, log_id)
     if not source:
         raise HTTPException(status_code=404, detail="Email log not found")
+    customer = db.get(Customer, source.customer_id) if source.customer_id else None
+    lead = ensure_lead_from_customer(
+        db, email=source.recipient_email, customer=customer, source="email-resend"
+    )
+    if lead is not None:
+        touch_lead_emailed(lead, status="queued")
     log = EmailLog(
         customer_id=source.customer_id,
         template_id=source.template_id,
@@ -684,6 +725,7 @@ def resend_email_log(
         queue_status="queued",
         error_message=None,
         retry_count=0,
+        lead_id=lead.id if lead else None,
         created_at=now(),
     )
     db.add(log)
@@ -745,9 +787,21 @@ def public_unsubscribe(
 
 # ------------------------------------------------------------- bulk send
 def _resolve_recipients(payload: EmailBulkSendIn, db: Session) -> list[dict]:
-    """Return [{customer_id, email, context}] tuples for the selected mode."""
+    """Return recipient dicts for the selected mode."""
     if payload.mode == "manual_emails":
-        return [{"customer_id": None, "email": str(e), "context": {"customer_name": str(e)}} for e in payload.manual_emails]
+        return [
+            {
+                "customer_id": None,
+                "email": str(e),
+                "context": {"customer_name": _lead_name_from_email(str(e))},
+                "lead_id": None,
+                "lead_name": _lead_name_from_email(str(e)),
+                "lead_company": None,
+                "lead_phone": None,
+                "lead_city": None,
+            }
+            for e in payload.manual_emails
+        ]
 
     if payload.mode == "all_leads":
         q = db.query(Lead).filter(Lead.email.isnot(None), Lead.is_active == True)  # noqa: E712
@@ -755,13 +809,27 @@ def _resolve_recipients(payload: EmailBulkSendIn, db: Session) -> list[dict]:
             q = q.filter(Lead.last_email_status == "sent")
         elif payload.lead_send_state == "not_emailed":
             q = q.filter(or_(Lead.last_email_status.is_(None), Lead.last_email_status != "sent"))
-        return [{"customer_id": None, "email": lead.email, "context": lead_context(lead)} for lead in q]
+        items = []
+        for lead in q:
+            items.append(
+                {
+                    "customer_id": None,
+                    "email": lead.email,
+                    "context": lead_context(lead),
+                    "lead_id": lead.id,
+                    "lead_name": lead.lead_name,
+                    "lead_company": lead.company,
+                    "lead_phone": lead.phone,
+                    "lead_city": lead.city,
+                }
+            )
+        return items
 
     if payload.mode == "select_customers":
         if not payload.customer_ids:
             raise HTTPException(status_code=422, detail="customer_ids required for select_customers")
         q = db.query(Customer).filter(Customer.id.in_(payload.customer_ids), Customer.email.isnot(None))
-        return [{"customer_id": c.id, "email": c.email, "context": customer_context(c)} for c in q]
+        return [{"customer_id": c.id, "email": c.email, "context": customer_context(c), "lead_id": None, "lead_name": None, "lead_company": None, "lead_phone": None, "lead_city": None} for c in q]
 
     q = db.query(Customer).filter(Customer.email.isnot(None))
     if payload.mode == "customers_by_status":
@@ -772,7 +840,7 @@ def _resolve_recipients(payload: EmailBulkSendIn, db: Session) -> list[dict]:
         if not payload.filter_value:
             raise HTTPException(status_code=422, detail="filter_value required for customers_by_segment")
         q = q.filter(Customer.segment == payload.filter_value)
-    return [{"customer_id": c.id, "email": c.email, "context": customer_context(c)} for c in q]
+    return [{"customer_id": c.id, "email": c.email, "context": customer_context(c), "lead_id": None, "lead_name": None, "lead_company": None, "lead_phone": None, "lead_city": None} for c in q]
 
 
 @router.post("/bulk", response_model=EmailBulkResultOut, status_code=status.HTTP_201_CREATED)
@@ -802,6 +870,21 @@ def send_bulk_email(
         if payload.include_alternate_cc and item["customer_id"]:
             customer = db.get(Customer, item["customer_id"])
             cc = _alternate_emails(customer)
+        else:
+            customer = db.get(Customer, item["customer_id"]) if item.get("customer_id") else None
+
+        lead = ensure_lead_from_customer(
+            db,
+            email=item["email"],
+            customer=customer,
+            source="email-bulk",
+            name_hint=item.get("lead_name"),
+            company_hint=item.get("lead_company"),
+            phone_hint=item.get("lead_phone"),
+            city_hint=item.get("lead_city"),
+        )
+        if lead is not None:
+            touch_lead_emailed(lead, status="queued")
 
         log = EmailLog(
             customer_id=item["customer_id"],
@@ -815,6 +898,7 @@ def send_bulk_email(
             queue_status="bulk",
             error_message=None,
             retry_count=0,
+            lead_id=lead.id if lead else None,
             created_at=now(),
         )
         logs.append(log)
@@ -1016,6 +1100,19 @@ async def send_bulk_csv(
             bad_rows.append([valid_email, f"render failed ({exc})"])
             continue
 
+        lead = ensure_lead_from_customer(
+            db,
+            email=valid_email,
+            customer=customer,
+            source="email-bulk-csv",
+            name_hint=context_hint(ctx, "customer_name", "lead_name", "name", "first_name"),
+            company_hint=context_hint(ctx, "company", "account_name"),
+            phone_hint=context_hint(ctx, "phone"),
+            city_hint=context_hint(ctx, "city"),
+        )
+        if lead is not None:
+            touch_lead_emailed(lead, status="queued")
+
         success_rows.append([row[h.strip()] or "" for h in headers])
         logs_to_add.append(EmailLog(
             customer_id=customer.id if customer else None,
@@ -1028,6 +1125,7 @@ async def send_bulk_csv(
             queue_status="bulk",
             error_message=None,
             retry_count=0,
+            lead_id=lead.id if lead else None,
             csv_execution_id=execution.id,
             created_at=now(),
         ))

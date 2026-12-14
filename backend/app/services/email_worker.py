@@ -2,12 +2,13 @@ import logging
 import time
 from datetime import datetime, timezone
 
-from sqlalchemy import func, or_
+from sqlalchemy import or_
 
 from ..database import SessionLocal
-from ..models.crm import Lead
+from ..models.crm import Customer
 from ..models.email import EmailBulkCsvExecution, EmailLog
 from .email_sender import EmailResult, send_html_email
+from .lead_sync import ensure_lead_for_recipient, touch_lead_emailed
 
 logger = logging.getLogger(__name__)
 
@@ -128,15 +129,16 @@ def process_one(db) -> EmailLog | None:
 def _post_touch(db, log: EmailLog) -> None:
     recipient = (log.recipient_email or "").strip().lower()
     if recipient:
-        lead = (
-            db.query(Lead)
-            .filter(func.lower(Lead.email) == recipient)
-            .order_by(Lead.id.desc())
-            .first()
+        customer = db.get(Customer, log.customer_id) if log.customer_id else None
+        lead = ensure_lead_for_recipient(
+            db,
+            email=recipient,
+            customer=customer,
+            source=f"email-{log.email_type}",
         )
-        if lead:
-            lead.last_emailed_at = now()
-            lead.last_email_status = log.status
+        if lead is not None:
+            log.lead_id = lead.id
+            touch_lead_emailed(lead, status=log.status)
 
     if log.csv_execution_id:
         execution = db.get(EmailBulkCsvExecution, log.csv_execution_id)

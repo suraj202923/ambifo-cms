@@ -54,6 +54,50 @@ import {
 
 type Tab = 'details' | 'documents' | 'financials'
 
+function BillMrrUpload({ customerId }: { customerId: number }) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const queryClient = useQueryClient()
+  const [message, setMessage] = useState<string | null>(null)
+
+  const uploadMutation = useMutation({
+    mutationFn: (file: File) => documentApi.upload(customerId, file, 'Bill & MRR'),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['customer-documents'] })
+      queryClient.invalidateQueries({ queryKey: ['customer-documents', customerId] })
+      setMessage('Uploaded')
+      if (inputRef.current) inputRef.current.value = ''
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : 'Upload failed'),
+  })
+
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      <input
+        ref={inputRef}
+        type="file"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          if (!file) return
+          setMessage(null)
+          uploadMutation.mutate(file)
+        }}
+      />
+      <button
+        type="button"
+        title="Upload Bill & MRR document"
+        disabled={uploadMutation.isPending}
+        onClick={() => inputRef.current?.click()}
+        className="inline-flex items-center gap-1 rounded-lg border border-amber-300/70 bg-white px-2 py-1 text-[11px] font-semibold text-amber-700 transition-colors hover:bg-amber-50 disabled:opacity-50"
+      >
+        <FolderUp size={12} />
+        {uploadMutation.isPending ? 'Uploading…' : 'Upload doc'}
+      </button>
+      {message && <span className="max-w-[120px] truncate text-[11px] text-slate-400">{message}</span>}
+    </div>
+  )
+}
+
 export default function CustomerDetailPage() {
   const { id } = useParams()
   const customerId = Number(id)
@@ -505,10 +549,13 @@ export default function CustomerDetailPage() {
                       </a>
                     </div>
                   </Field>
-                  <Field label="Billing">
-                    <div className="relative">
-                      <CreditCard size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input className={`${inputCls} pl-9`} value={form.billing ?? ''} onChange={(e) => setField('billing', e.target.value)} placeholder="Invoice / PO details" />
+                  <Field label="Bill & MRR">
+                    <div className="space-y-2">
+                      <div className="relative">
+                        <CreditCard size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input className={`${inputCls} pl-9`} value={form.billing ?? ''} onChange={(e) => setField('billing', e.target.value)} placeholder="Invoice / PO details" />
+                      </div>
+                      <BillMrrUpload customerId={customerId} />
                     </div>
                   </Field>
                 </div>
@@ -521,16 +568,16 @@ export default function CustomerDetailPage() {
                     <MessageSquareText size={15} />
                   </span>
                   <div>
-                    <h3 className="font-display text-sm font-bold text-navy-900">Notes</h3>
+                    <h3 className="font-display text-sm font-bold text-navy-900">History</h3>
                     <p className="text-[11px] text-slate-400">Internal context for the team</p>
                   </div>
                 </div>
-                <Field label="Comment">
+                <Field label="History">
                   <textarea
                     className={`${inputCls} min-h-[90px] resize-y`}
                     value={form.comment ?? ''}
                     onChange={(e) => setField('comment', e.target.value)}
-                    placeholder="Internal notes about this opportunity"
+                    placeholder="Internal history about this opportunity"
                   />
                 </Field>
               </section>
@@ -692,7 +739,7 @@ function DetailsTab({ customerId }: { customerId: number }) {
                 </a>
               ) : '—'}
             </Row>
-            <Row icon={CreditCard} label="Billing">{customer.billing ?? '—'}</Row>
+            <Row icon={CreditCard} label="Bill & MRR">{customer.billing ?? '—'}</Row>
           </div>
         </section>
 
@@ -703,7 +750,7 @@ function DetailsTab({ customerId }: { customerId: number }) {
                 <MessageSquareText size={15} />
               </span>
               <div>
-                <h3 className="font-display text-sm font-bold text-navy-900">Notes</h3>
+                <h3 className="font-display text-sm font-bold text-navy-900">History</h3>
                 <p className="text-[11px] text-slate-400">Internal context for the team</p>
               </div>
             </div>

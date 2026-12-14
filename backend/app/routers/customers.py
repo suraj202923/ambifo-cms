@@ -82,6 +82,24 @@ def history_created(h: OpportunityHistory, customer_id: int, action: str, change
     h.created_at = now()
 
 
+def clean_action_text(value: str | None) -> str | None:
+    cleaned = (value or '').strip()
+    return cleaned or None
+
+
+def append_next_action_note(existing: str | None, previous: str | None, value: str | None,
+                            username: str, created: bool = False) -> str:
+    timestamp = now().strftime('%Y-%m-%d %H:%M')
+    if created:
+        entry = f"[{timestamp}] {username} added next action planned: {value or '—'}"
+    elif value is None:
+        entry = f"[{timestamp}] {username} cleared next action planned (was: {previous or '—'})"
+    else:
+        entry = f"[{timestamp}] {username} changed next action planned: {previous or '—'} -> {value}"
+    base = (existing or '').strip()
+    return f"{base}\n{entry}" if base else entry
+
+
 @router.get("/lookups", response_model=dict)
 def get_lookups(
     db: Session = Depends(get_db),
@@ -146,6 +164,11 @@ def create_customer(
     if exists:
         raise HTTPException(status_code=409, detail="Customer with this email already exists")
     customer = Customer(**payload.model_dump())
+    next_action = clean_action_text(payload.next_action_planned)
+    if next_action:
+        customer.comment = append_next_action_note(
+            customer.comment, None, next_action, current_user.username, created=True
+        )
     assign_sr_no(db, customer)
     db.add(customer)
     db.flush()
@@ -221,6 +244,7 @@ def update_customer(
     prev_status = customer.deal_status
     prev_segment = customer.segment
     prev_link = customer.aws_calculator_link
+    prev_next_action = clean_action_text(customer.next_action_planned)
     data = payload.model_dump(exclude_unset=True)
     changed = []
     for field, value in data.items():
@@ -234,6 +258,16 @@ def update_customer(
         changed.append(f"deal_status: {prev_status or ''} -> {customer.deal_status or ''}")
     if prev_segment != customer.segment:
         changed.append(f"segment: {prev_segment or ''} -> {customer.segment or ''}")
+    if 'next_action_planned' in data:
+        next_action = clean_action_text(customer.next_action_planned)
+        customer.next_action_planned = next_action
+        if prev_next_action != next_action:
+            customer.comment = append_next_action_note(
+                customer.comment, prev_next_action, next_action, current_user.username
+            )
+            changed.append(
+                f"next_action_planned: {prev_next_action or ''} -> {next_action or ''}"
+            )
     summary = "; ".join(changed) if changed else "No field changes"
     db.flush()
     history_created(OpportunityHistory(), customer.id, "updated", summary,
