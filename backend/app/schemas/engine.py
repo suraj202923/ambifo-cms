@@ -238,6 +238,9 @@ class SowOut(BaseModel):
     updated_at: datetime
 
 
+DocumentType = Literal["opportunity", "billing", "manage_services"]
+
+
 class CustomerDocumentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -249,8 +252,14 @@ class CustomerDocumentOut(BaseModel):
     file_size_bytes: int | None = None
     mime_type: str | None = None
     description: str | None = None
+    doc_type: DocumentType = "opportunity"
     uploaded_by: str | None = None
     created_at: datetime
+
+
+class CustomerDocumentUpdate(BaseModel):
+    doc_type: DocumentType | None = None
+    description: str | None = None
 
 
 # ---------------------------------------------------------------- Diagrams

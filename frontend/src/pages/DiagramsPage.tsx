@@ -97,7 +97,7 @@ export default function DiagramsPage() {
 
   const docUploadMutation = useMutation({
     mutationFn: ({ customerId, file }: { customerId: number; file: File }) =>
-      documentApi.upload(customerId, file, 'Architecture diagram (draw.io)'),
+      documentApi.upload(customerId, file, 'Architecture diagram (draw.io)', 'manage_services'),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['documents'] })
       setDocNote('Diagram attached to the customer\'s documents.')

@@ -13,7 +13,13 @@ from ..deps import get_current_user
 from ..models.crm import Customer, OpportunityHistory
 from ..models.documents import CustomerDocument, CustomerSOW
 from ..models.user import User
-from ..schemas.engine import CustomerDocumentOut, SowGenerateIn, SowOut
+from ..schemas.engine import (
+    CustomerDocumentOut,
+    CustomerDocumentUpdate,
+    DocumentType,
+    SowGenerateIn,
+    SowOut,
+)
 from ..services.engine_client import engine_client
 from ..services.settings import get_setting
 
@@ -130,6 +136,7 @@ def get_sow(
 async def upload_document(
     customer_id: int = Query(...),
     description: str | None = Query(default=None),
+    doc_type: DocumentType = Query(default="opportunity"),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -161,6 +168,7 @@ async def upload_document(
         file_size_bytes=len(content),
         mime_type=file.content_type,
         description=description,
+        doc_type=doc_type,
         uploaded_by=current_user.username,
         created_at=now(),
     )
@@ -173,13 +181,36 @@ async def upload_document(
 @router.get("", response_model=list[CustomerDocumentOut])
 def list_documents(
     customer_id: int | None = Query(default=None),
+    doc_type: DocumentType | None = Query(default=None),
     db: Session = Depends(get_db),
     _user: User = Depends(get_current_user),
 ):
     q = db.query(CustomerDocument)
     if customer_id:
         q = q.filter(CustomerDocument.customer_id == customer_id)
+    if doc_type:
+        q = q.filter(CustomerDocument.doc_type == doc_type)
     return q.order_by(CustomerDocument.created_at.desc()).limit(200).all()
+
+
+@router.patch("/{document_id}", response_model=CustomerDocumentOut)
+def update_document(
+    document_id: int,
+    payload: CustomerDocumentUpdate,
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    doc = db.get(CustomerDocument, document_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if payload.doc_type is not None:
+        doc.doc_type = payload.doc_type
+    if payload.description is not None:
+        doc.description = payload.description
+    db.add(doc)
+    db.commit()
+    db.refresh(doc)
+    return doc
 
 
 @router.get("/{document_id}")

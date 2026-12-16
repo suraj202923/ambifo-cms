@@ -2,8 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Building2,
+  CalendarDays,
   Check,
   CreditCard,
+  FileText,
+  Globe,
+  Landmark,
   Mail,
   MapPin,
   Pencil,
@@ -11,11 +15,21 @@ import {
   Plus,
   Receipt,
   Search,
+  ShieldCheck,
   Trash2,
+  UserRound,
   X,
 } from 'lucide-react'
 import { billingApi } from '../api'
-import type { BillingCustomer, BillingCustomerCreate, BillingCustomerUpdate } from '../api/types'
+import type {
+  BillingCustomer,
+  BillingCustomerCreate,
+  BillingCustomerUpdate,
+  BillingCycle,
+  BillingStatus,
+  InvoiceDelivery,
+  PaymentMethod,
+} from '../api/types'
 import { Badge, Button, EmptyState, Field, PageHead, Panel, Spinner, inputCls, selectCls } from '../components/ui'
 
 function useDebounced<T>(value: T, ms = 300) {
@@ -40,10 +54,45 @@ function fmtDate(s: string | null) {
   return new Date(s).toLocaleDateString()
 }
 
+function statusTone(status: BillingStatus): 'green' | 'cyan' | 'coral' | 'neutral' {
+  if (status === 'active') return 'green'
+  if (status === 'onboarding') return 'cyan'
+  if (status === 'suspended') return 'coral'
+  return 'neutral'
+}
+
+const PAYMENT_TERMS = ['Due on receipt', 'Net 15', 'Net 30', 'Net 45', 'Net 60', 'Net 90']
+const CURRENCIES = ['USD', 'EUR', 'GBP', 'INR', 'AED', 'SGD', 'AUD', 'CAD']
+const STATUSES: BillingStatus[] = ['onboarding', 'active', 'suspended', 'archived']
+const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
+  { value: 'bank_transfer', label: 'Bank transfer' },
+  { value: 'credit_card', label: 'Credit card' },
+  { value: 'ach', label: 'ACH / direct debit' },
+  { value: 'cheque', label: 'Cheque' },
+  { value: 'portal', label: 'Customer portal' },
+]
+const BILLING_CYCLES: { value: BillingCycle; label: string }[] = [
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'quarterly', label: 'Quarterly' },
+  { value: 'annual', label: 'Annual' },
+  { value: 'one_time', label: 'One time' },
+]
+const INVOICE_DELIVERIES: { value: InvoiceDelivery; label: string }[] = [
+  { value: 'email', label: 'Email' },
+  { value: 'portal', label: 'Portal' },
+  { value: 'postal', label: 'Postal mail' },
+]
+
 const EMPTY_FORM: BillingCustomerCreate = {
   customer_id: 0,
   company_name: '',
+  trading_name: '',
+  registration_number: '',
+  website: '',
+  industry: '',
+  billing_contact_name: '',
   billing_email: '',
+  billing_cc_emails: '',
   billing_phone: '',
   address_line1: '',
   address_line2: '',
@@ -52,9 +101,24 @@ const EMPTY_FORM: BillingCustomerCreate = {
   postal_code: '',
   country: '',
   tax_id: '',
+  account_manager_name: '',
+  account_manager_email: '',
+  status: 'active',
+  onboarded_at: new Date().toISOString().slice(0, 10),
   payment_terms: 'Net 30',
   currency: 'USD',
+  payment_method: 'bank_transfer',
   po_required: false,
+  po_number: '',
+  billing_cycle: 'monthly',
+  tax_rate: 0,
+  credit_limit: 0,
+  invoice_prefix: '',
+  invoice_delivery: 'email',
+  invoice_notes: '',
+  contract_reference: '',
+  contract_start_date: '',
+  contract_end_date: '',
   notes: '',
 }
 
@@ -62,7 +126,13 @@ function billingToForm(bc: BillingCustomer): BillingCustomerCreate {
   return {
     customer_id: bc.customer_id,
     company_name: bc.company_name ?? '',
+    trading_name: bc.trading_name ?? '',
+    registration_number: bc.registration_number ?? '',
+    website: bc.website ?? '',
+    industry: bc.industry ?? '',
+    billing_contact_name: bc.billing_contact_name ?? '',
     billing_email: bc.billing_email ?? '',
+    billing_cc_emails: bc.billing_cc_emails ?? '',
     billing_phone: bc.billing_phone ?? '',
     address_line1: bc.address_line1 ?? '',
     address_line2: bc.address_line2 ?? '',
@@ -71,9 +141,24 @@ function billingToForm(bc: BillingCustomer): BillingCustomerCreate {
     postal_code: bc.postal_code ?? '',
     country: bc.country ?? '',
     tax_id: bc.tax_id ?? '',
+    account_manager_name: bc.account_manager_name ?? '',
+    account_manager_email: bc.account_manager_email ?? '',
+    status: bc.status || 'active',
+    onboarded_at: bc.onboarded_at ?? '',
     payment_terms: bc.payment_terms || 'Net 30',
     currency: bc.currency || 'USD',
+    payment_method: bc.payment_method || 'bank_transfer',
     po_required: bc.po_required,
+    po_number: bc.po_number ?? '',
+    billing_cycle: bc.billing_cycle || 'monthly',
+    tax_rate: bc.tax_rate ?? 0,
+    credit_limit: bc.credit_limit ?? 0,
+    invoice_prefix: bc.invoice_prefix ?? '',
+    invoice_delivery: bc.invoice_delivery || 'email',
+    invoice_notes: bc.invoice_notes ?? '',
+    contract_reference: bc.contract_reference ?? '',
+    contract_start_date: bc.contract_start_date ?? '',
+    contract_end_date: bc.contract_end_date ?? '',
     notes: bc.notes ?? '',
   }
 }
@@ -148,6 +233,9 @@ export default function BillingPage() {
     const normalized: BillingCustomerCreate = {
       ...form,
       billing_email: form.billing_email?.trim() ? form.billing_email.trim() : null,
+      onboarded_at: form.onboarded_at || null,
+      contract_start_date: form.contract_start_date || null,
+      contract_end_date: form.contract_end_date || null,
     }
     if (drawer?.mode === 'create') {
       if (!normalized.customer_id) return
@@ -181,7 +269,7 @@ export default function BillingPage() {
     <div>
       <PageHead
         title="Billing Customers"
-        subtitle="Billing profiles linked to your opportunities and customers."
+        subtitle="Onboarding and billing profiles linked to your customers."
         actions={
           <Button icon={<Plus size={16} />} onClick={openCreate}>
             New billing profile
@@ -229,6 +317,7 @@ export default function BillingPage() {
               <thead>
                 <tr className="border-b border-slate-100 font-display text-[11px] font-bold uppercase tracking-wide text-slate-400">
                   <th className="px-5 py-3">Company / Customer</th>
+                  <th className="px-5 py-3">Status</th>
                   <th className="px-5 py-3">Billing email</th>
                   <th className="px-5 py-3">Terms</th>
                   <th className="px-5 py-3">Currency</th>
@@ -249,7 +338,13 @@ export default function BillingPage() {
                       </div>
                       <div className="mt-0.5 text-xs text-slate-400">{bc.customer_name}</div>
                     </td>
-                    <td className="px-5 py-3.5 text-slate-600">{bc.billing_email || bc.customer_email || '—'}</td>
+                    <td className="px-5 py-3.5">
+                      <Badge tone={statusTone(bc.status)}>{bc.status}</Badge>
+                    </td>
+                    <td className="px-5 py-3.5 text-slate-600">
+                      <div>{bc.billing_email || bc.customer_email || '—'}</div>
+                      {bc.billing_contact_name && <div className="mt-0.5 text-xs text-slate-400">{bc.billing_contact_name}</div>}
+                    </td>
                     <td className="px-5 py-3.5 text-slate-600">{bc.payment_terms}</td>
                     <td className="px-5 py-3.5">
                       <Badge tone="navy">{bc.currency}</Badge>
@@ -268,15 +363,15 @@ export default function BillingPage() {
 
       {drawer && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          <div className="absolute inset-0 bg-navy-900/40 backdrop-blur-sm" onClick={() => setDrawer(null)} />
-          <div className="relative flex h-full w-full max-w-lg flex-col bg-white shadow-2xl">
+          <div className="absolute inset-0 animate-fade-in bg-navy-900/40 backdrop-blur-sm" onClick={() => setDrawer(null)} />
+          <div className="relative flex h-full w-full max-w-2xl animate-slide-in-right flex-col border-l border-slate-200 bg-white shadow-2xl sm:rounded-l-2xl">
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
               <div>
                 <h2 className="font-display text-lg font-bold text-navy-900">
                   {drawer.mode === 'create' ? 'New billing profile' : drawer.billing?.company_name || drawer.billing?.customer_name}
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-400">
-                  {drawer.mode === 'create' ? 'Link a billing profile to a customer.' : 'Billing details'}
+                  {drawer.mode === 'create' ? 'Capture the full billing profile for a customer.' : 'Billing and onboarding details'}
                 </p>
               </div>
               <button className="rounded-lg p-2 text-slate-400 hover:bg-slate-100" onClick={() => setDrawer(null)}>
@@ -315,65 +410,173 @@ export default function BillingPage() {
                     </Field>
                   )}
 
-                  <Field label="Company / legal name">
-                    <input className={inputCls} value={form.company_name ?? ''} onChange={(e) => set('company_name', e.target.value)} placeholder="Acme Cloud Pvt Ltd" />
-                  </Field>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Billing email">
-                      <input type="email" className={inputCls} value={form.billing_email ?? ''} onChange={(e) => set('billing_email', e.target.value)} />
+                  <FormSection icon={Building2} title="Customer & legal identity" subtitle="The legal entity that appears on invoices and contracts">
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Company / legal name">
+                        <input className={inputCls} value={form.company_name ?? ''} onChange={(e) => set('company_name', e.target.value)} placeholder="Acme Cloud Pvt Ltd" />
+                      </Field>
+                      <Field label="Trading name">
+                        <input className={inputCls} value={form.trading_name ?? ''} onChange={(e) => set('trading_name', e.target.value)} placeholder="Acme Cloud" />
+                      </Field>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Registration number">
+                        <input className={inputCls} value={form.registration_number ?? ''} onChange={(e) => set('registration_number', e.target.value)} placeholder="U74140MH2016PTC123456" />
+                      </Field>
+                      <Field label="Tax / GST ID">
+                        <input className={inputCls} value={form.tax_id ?? ''} onChange={(e) => set('tax_id', e.target.value)} placeholder="27AABCU9603R1ZM" />
+                      </Field>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Website">
+                        <input className={inputCls} value={form.website ?? ''} onChange={(e) => set('website', e.target.value)} placeholder="https://acme.example.com" />
+                      </Field>
+                      <Field label="Industry">
+                        <input className={inputCls} value={form.industry ?? ''} onChange={(e) => set('industry', e.target.value)} placeholder="Information technology" />
+                      </Field>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Status">
+                        <select className={selectCls} value={form.status} onChange={(e) => set('status', e.target.value as BillingStatus)}>
+                          {STATUSES.map((s) => (
+                            <option key={s} value={s}>{s}</option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Onboarded on">
+                        <input type="date" className={inputCls} value={form.onboarded_at ?? ''} onChange={(e) => set('onboarded_at', e.target.value || null)} />
+                      </Field>
+                    </div>
+                  </FormSection>
+
+                  <FormSection icon={UserRound} title="Billing contact & address" subtitle="Where invoices, notices and statements are sent">
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Billing contact">
+                        <input className={inputCls} value={form.billing_contact_name ?? ''} onChange={(e) => set('billing_contact_name', e.target.value)} placeholder="Priya Sharma" />
+                      </Field>
+                      <Field label="Billing email">
+                        <input type="email" className={inputCls} value={form.billing_email ?? ''} onChange={(e) => set('billing_email', e.target.value)} />
+                      </Field>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Billing phone">
+                        <input className={inputCls} value={form.billing_phone ?? ''} onChange={(e) => set('billing_phone', e.target.value)} />
+                      </Field>
+                      <Field label="CC emails (comma separated)">
+                        <input className={inputCls} value={form.billing_cc_emails ?? ''} onChange={(e) => set('billing_cc_emails', e.target.value)} placeholder="finance@acme.com, ap@acme.com" />
+                      </Field>
+                    </div>
+                    <Field label="Address line 1">
+                      <input className={inputCls} value={form.address_line1 ?? ''} onChange={(e) => set('address_line1', e.target.value)} />
                     </Field>
-                    <Field label="Billing phone">
-                      <input className={inputCls} value={form.billing_phone ?? ''} onChange={(e) => set('billing_phone', e.target.value)} />
+                    <Field label="Address line 2">
+                      <input className={inputCls} value={form.address_line2 ?? ''} onChange={(e) => set('address_line2', e.target.value)} />
                     </Field>
-                  </div>
-                  <Field label="Address line 1">
-                    <input className={inputCls} value={form.address_line1 ?? ''} onChange={(e) => set('address_line1', e.target.value)} />
-                  </Field>
-                  <Field label="Address line 2">
-                    <input className={inputCls} value={form.address_line2 ?? ''} onChange={(e) => set('address_line2', e.target.value)} />
-                  </Field>
-                  <div className="grid grid-cols-3 gap-3">
-                    <Field label="City">
-                      <input className={inputCls} value={form.city ?? ''} onChange={(e) => set('city', e.target.value)} />
+                    <div className="grid grid-cols-3 gap-3">
+                      <Field label="City">
+                        <input className={inputCls} value={form.city ?? ''} onChange={(e) => set('city', e.target.value)} />
+                      </Field>
+                      <Field label="State">
+                        <input className={inputCls} value={form.state ?? ''} onChange={(e) => set('state', e.target.value)} />
+                      </Field>
+                      <Field label="Postal code">
+                        <input className={inputCls} value={form.postal_code ?? ''} onChange={(e) => set('postal_code', e.target.value)} />
+                      </Field>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Country">
+                        <input className={inputCls} value={form.country ?? ''} onChange={(e) => set('country', e.target.value)} />
+                      </Field>
+                      <Field label="Account manager">
+                        <input className={inputCls} value={form.account_manager_name ?? ''} onChange={(e) => set('account_manager_name', e.target.value)} />
+                      </Field>
+                    </div>
+                    <Field label="Account manager email">
+                      <input type="email" className={inputCls} value={form.account_manager_email ?? ''} onChange={(e) => set('account_manager_email', e.target.value)} />
                     </Field>
-                    <Field label="State">
-                      <input className={inputCls} value={form.state ?? ''} onChange={(e) => set('state', e.target.value)} />
+                  </FormSection>
+
+                  <FormSection icon={CreditCard} title="Commercial & payment terms" subtitle="Invoice frequency, payment method and credit controls">
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Payment terms">
+                        <select className={selectCls} value={form.payment_terms} onChange={(e) => set('payment_terms', e.target.value)}>
+                          {PAYMENT_TERMS.map((t) => (
+                            <option key={t} value={t}>{t}</option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Billing cycle">
+                        <select className={selectCls} value={form.billing_cycle} onChange={(e) => set('billing_cycle', e.target.value as BillingCycle)}>
+                          {BILLING_CYCLES.map((c) => (
+                            <option key={c.value} value={c.value}>{c.label}</option>
+                          ))}
+                        </select>
+                      </Field>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Currency">
+                        <select className={selectCls} value={form.currency} onChange={(e) => set('currency', e.target.value)}>
+                          {CURRENCIES.map((c) => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Payment method">
+                        <select className={selectCls} value={form.payment_method} onChange={(e) => set('payment_method', e.target.value as PaymentMethod)}>
+                          {PAYMENT_METHODS.map((m) => (
+                            <option key={m.value} value={m.value}>{m.label}</option>
+                          ))}
+                        </select>
+                      </Field>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="PO number">
+                        <input className={inputCls} value={form.po_number ?? ''} onChange={(e) => set('po_number', e.target.value)} placeholder="PO-2026-001" />
+                      </Field>
+                      <Field label="Invoice delivery">
+                        <select className={selectCls} value={form.invoice_delivery} onChange={(e) => set('invoice_delivery', e.target.value as InvoiceDelivery)}>
+                          {INVOICE_DELIVERIES.map((d) => (
+                            <option key={d.value} value={d.value}>{d.label}</option>
+                          ))}
+                        </select>
+                      </Field>
+                    </div>
+                    <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2.5">
+                      <input type="checkbox" checked={form.po_required} onChange={(e) => set('po_required', e.target.checked)} />
+                      <span className="text-sm font-semibold text-slate-700">Purchase order required before invoicing</span>
+                    </label>
+                    <div className="grid grid-cols-3 gap-3">
+                      <Field label="Tax rate (%)">
+                        <input type="number" min="0" max="100" step="0.01" className={inputCls} value={form.tax_rate ?? 0} onChange={(e) => set('tax_rate', Number(e.target.value) || 0)} />
+                      </Field>
+                      <Field label="Credit limit">
+                        <input type="number" min="0" step="100" className={inputCls} value={form.credit_limit ?? 0} onChange={(e) => set('credit_limit', Number(e.target.value) || 0)} />
+                      </Field>
+                      <Field label="Invoice prefix">
+                        <input className={inputCls} value={form.invoice_prefix ?? ''} onChange={(e) => set('invoice_prefix', e.target.value)} placeholder="ACM" />
+                      </Field>
+                    </div>
+                    <Field label="Invoice notes (appearing on invoices)">
+                      <textarea className={`${inputCls} min-h-[70px]`} value={form.invoice_notes ?? ''} onChange={(e) => set('invoice_notes', e.target.value)} />
                     </Field>
-                    <Field label="Postal code">
-                      <input className={inputCls} value={form.postal_code ?? ''} onChange={(e) => set('postal_code', e.target.value)} />
+                  </FormSection>
+
+                  <FormSection icon={FileText} title="Contract & onboarding" subtitle="Agreement reference and internal handover context">
+                    <div className="grid grid-cols-3 gap-3">
+                      <Field label="Contract reference">
+                        <input className={inputCls} value={form.contract_reference ?? ''} onChange={(e) => set('contract_reference', e.target.value)} placeholder="MSA-2026-014" />
+                      </Field>
+                      <Field label="Contract start">
+                        <input type="date" className={inputCls} value={form.contract_start_date ?? ''} onChange={(e) => set('contract_start_date', e.target.value || null)} />
+                      </Field>
+                      <Field label="Contract end">
+                        <input type="date" className={inputCls} value={form.contract_end_date ?? ''} onChange={(e) => set('contract_end_date', e.target.value || null)} />
+                      </Field>
+                    </div>
+                    <Field label="Internal notes">
+                      <textarea className={`${inputCls} min-h-[80px]`} value={form.notes ?? ''} onChange={(e) => set('notes', e.target.value)} />
                     </Field>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Country">
-                      <input className={inputCls} value={form.country ?? ''} onChange={(e) => set('country', e.target.value)} />
-                    </Field>
-                    <Field label="Tax / GST ID">
-                      <input className={inputCls} value={form.tax_id ?? ''} onChange={(e) => set('tax_id', e.target.value)} />
-                    </Field>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Payment terms">
-                      <select className={selectCls} value={form.payment_terms} onChange={(e) => set('payment_terms', e.target.value)}>
-                        {['Due on receipt', 'Net 15', 'Net 30', 'Net 45', 'Net 60', 'Net 90'].map((t) => (
-                          <option key={t} value={t}>{t}</option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Currency">
-                      <select className={selectCls} value={form.currency} onChange={(e) => set('currency', e.target.value)}>
-                        {['USD', 'EUR', 'GBP', 'INR', 'AED', 'SGD', 'AUD', 'CAD'].map((c) => (
-                          <option key={c} value={c}>{c}</option>
-                        ))}
-                      </select>
-                    </Field>
-                  </div>
-                  <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2.5">
-                    <input type="checkbox" checked={form.po_required} onChange={(e) => set('po_required', e.target.checked)} />
-                    <span className="text-sm font-semibold text-slate-700">Purchase order required</span>
-                  </label>
-                  <Field label="Notes">
-                    <textarea className={`${inputCls} min-h-[80px]`} value={form.notes ?? ''} onChange={(e) => set('notes', e.target.value)} />
-                  </Field>
+                  </FormSection>
                   {error && (
                     <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600">
                       {(error as Error).message}
@@ -428,36 +631,114 @@ function BillingView({
   onEdit: () => void
   onDelete: () => void
 }) {
+  const status = bc.status || 'active'
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
         <div className="flex flex-wrap gap-2">
+          <Badge tone={statusTone(status)}>{status}</Badge>
           <Badge tone="teal">{bc.payment_terms}</Badge>
           <Badge tone="navy">{bc.currency}</Badge>
           {bc.po_required && <Badge tone="coral">PO required</Badge>}
         </div>
         <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
           <div className="font-display text-sm font-bold text-navy-900">{bc.company_name || bc.customer_name}</div>
-          <div className="mt-0.5 text-xs text-slate-500">Linked customer: {bc.customer_name}</div>
-        </div>
-        <div className="grid grid-cols-1 gap-2 text-sm">
-          <Info icon={Mail} label="Billing email" value={bc.billing_email || bc.customer_email} />
-          <Info icon={Phone} label="Phone" value={bc.billing_phone} />
-          <Info icon={MapPin} label="Address" value={[bc.address_line1, bc.address_line2, bc.city, bc.state, bc.postal_code, bc.country].filter(Boolean).join(', ') || null} />
-          <Info icon={Receipt} label="Tax / GST ID" value={bc.tax_id} />
-        </div>
-        {bc.notes && (
-          <div>
-            <div className="mb-1 font-display text-[11px] font-bold uppercase tracking-wide text-slate-400">Notes</div>
-            <p className="whitespace-pre-wrap text-sm text-slate-600">{bc.notes}</p>
+          <div className="mt-0.5 text-xs text-slate-500">
+            {bc.trading_name ? `Trading as ${bc.trading_name} · ` : ''}Linked customer: {bc.customer_name}
           </div>
-        )}
+        </div>
+
+        <FormSection icon={Building2} title="Customer & legal identity" subtitle="Entity details used on agreements">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Info icon={Building2} label="Legal name" value={bc.company_name} />
+            <Info icon={Building2} label="Trading name" value={bc.trading_name} />
+            <Info icon={Receipt} label="Registration number" value={bc.registration_number} />
+            <Info icon={Receipt} label="Tax / GST ID" value={bc.tax_id} />
+            <Info icon={Globe} label="Website" value={bc.website} />
+            <Info icon={Building2} label="Industry" value={bc.industry} />
+            <Info icon={ShieldCheck} label="Status" value={status} />
+            <Info icon={CalendarDays} label="Onboarded on" value={fmtDate(bc.onboarded_at)} />
+          </div>
+        </FormSection>
+
+        <FormSection icon={UserRound} title="Billing contact & address" subtitle="Invoice recipients and postal address">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Info icon={UserRound} label="Billing contact" value={bc.billing_contact_name} />
+            <Info icon={Mail} label="Billing email" value={bc.billing_email || bc.customer_email} />
+            <Info icon={Phone} label="Phone" value={bc.billing_phone} />
+            <Info icon={Mail} label="CC emails" value={bc.billing_cc_emails} />
+            <Info icon={UserRound} label="Account manager" value={bc.account_manager_name} />
+            <Info icon={Mail} label="Account manager email" value={bc.account_manager_email} />
+          </div>
+          <Info icon={MapPin} label="Address" value={[bc.address_line1, bc.address_line2, bc.city, bc.state, bc.postal_code, bc.country].filter(Boolean).join(', ') || null} />
+        </FormSection>
+
+        <FormSection icon={CreditCard} title="Commercial & payment terms" subtitle="Invoicing and credit controls">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Info icon={Receipt} label="Payment terms" value={bc.payment_terms} />
+            <Info icon={CalendarDays} label="Billing cycle" value={bc.billing_cycle} />
+            <Info icon={CreditCard} label="Currency" value={bc.currency} />
+            <Info icon={Landmark} label="Payment method" value={bc.payment_method} />
+            <Info icon={Receipt} label="PO number" value={bc.po_number} />
+            <Info icon={Mail} label="Invoice delivery" value={bc.invoice_delivery} />
+            <Info icon={Receipt} label="Tax rate" value={`${bc.tax_rate ?? 0}%`} />
+            <Info icon={CreditCard} label="Credit limit" value={money(bc.credit_limit ?? 0)} />
+            <Info icon={Receipt} label="Invoice prefix" value={bc.invoice_prefix} />
+          </div>
+          {bc.invoice_notes && (
+            <div>
+              <div className="mb-1 font-display text-[10px] font-bold uppercase tracking-wide text-slate-400">Invoice notes</div>
+              <p className="whitespace-pre-wrap text-sm text-slate-600">{bc.invoice_notes}</p>
+            </div>
+          )}
+        </FormSection>
+
+        <FormSection icon={FileText} title="Contract & onboarding" subtitle="Agreement reference and internal context">
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Info icon={FileText} label="Contract reference" value={bc.contract_reference} />
+            <Info icon={CalendarDays} label="Contract start" value={fmtDate(bc.contract_start_date)} />
+            <Info icon={CalendarDays} label="Contract end" value={fmtDate(bc.contract_end_date)} />
+          </div>
+          {bc.notes && (
+            <div>
+              <div className="mb-1 font-display text-[10px] font-bold uppercase tracking-wide text-slate-400">Internal notes</div>
+              <p className="whitespace-pre-wrap text-sm text-slate-600">{bc.notes}</p>
+            </div>
+          )}
+        </FormSection>
       </div>
       <div className="flex items-center gap-2 border-t border-slate-100 px-5 py-4">
         <Button icon={<Pencil size={15} />} onClick={onEdit}>Edit</Button>
         <Button variant="ghost" icon={<Trash2 size={15} />} className="!text-red-600" onClick={onDelete}>Delete</Button>
       </div>
     </div>
+  )
+}
+
+function FormSection({
+  icon: Icon,
+  title,
+  subtitle,
+  children,
+}: {
+  icon: React.ComponentType<{ size?: number; className?: string }>
+  title: string
+  subtitle: string
+  children: React.ReactNode
+}) {
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+      <div className="mb-3 flex items-start gap-2">
+        <span className="rounded-lg bg-brand-teal/10 p-1.5 text-brand-teal">
+          <Icon size={15} />
+        </span>
+        <div>
+          <div className="font-display text-xs font-bold uppercase tracking-wide text-navy-900">{title}</div>
+          <div className="mt-0.5 text-[11px] text-slate-400">{subtitle}</div>
+        </div>
+      </div>
+      <div className="space-y-3">{children}</div>
+    </section>
   )
 }
 

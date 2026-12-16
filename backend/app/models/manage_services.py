@@ -1,0 +1,175 @@
+from sqlalchemy import (
+    Boolean,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from ..database import Base
+from .mixins import IDMixin, TimestampMixin
+
+
+class ServiceCategory(IDMixin, TimestampMixin, Base):
+    __tablename__ = "service_categories"
+
+    name: Mapped[str] = mapped_column(String(120), unique=True, index=True, nullable=False)
+    code: Mapped[str] = mapped_column(String(80), unique=True, index=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    display_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
+
+    services: Mapped[list["ManagedService"]] = relationship(
+        back_populates="category", cascade="all, delete-orphan"
+    )
+
+
+class ManagedService(IDMixin, TimestampMixin, Base):
+    __tablename__ = "managed_services"
+
+    category_id: Mapped[int] = mapped_column(
+        ForeignKey("service_categories.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    code: Mapped[str] = mapped_column(String(80), unique=True, index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(200), index=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    service_type: Mapped[str] = mapped_column(String(60), default="managed", nullable=False)
+    configuration_type: Mapped[str] = mapped_column(
+        String(30), default="custom", nullable=False, index=True
+    )
+    coverage: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    frequency: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    default_value_text: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    default_value_number: Mapped[float | None] = mapped_column(Float, nullable=True)
+    unit: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    category: Mapped["ServiceCategory"] = relationship(back_populates="services")
+    allowed_values: Mapped[list["ServiceAllowedValue"]] = relationship(
+        back_populates="service", cascade="all, delete-orphan"
+    )
+
+    @property
+    def category_name(self) -> str | None:
+        return self.category.name if self.category else None
+
+    @property
+    def allowed_value_values(self) -> list[str]:
+        return [value.value for value in self.allowed_values]
+
+
+class ServiceAllowedValue(IDMixin, TimestampMixin, Base):
+    __tablename__ = "service_allowed_values"
+    __table_args__ = (UniqueConstraint("service_id", "value", name="uq_service_allowed_value"),)
+
+    service_id: Mapped[int] = mapped_column(
+        ForeignKey("managed_services.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    value: Mapped[str] = mapped_column(String(80), nullable=False)
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    service: Mapped["ManagedService"] = relationship(back_populates="allowed_values")
+
+
+class ServicePlan(IDMixin, TimestampMixin, Base):
+    __tablename__ = "service_plans"
+    __table_args__ = (UniqueConstraint("plan_key", "version", name="uq_plan_key_version"),)
+
+    plan_key: Mapped[str] = mapped_column(String(40), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    price_amount: Mapped[float] = mapped_column(Float, default=0, nullable=False)
+    price_period: Mapped[str] = mapped_column(String(30), default="monthly", nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), default="USD", nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
+
+    features: Mapped[list["PlanServiceFeature"]] = relationship(
+        back_populates="plan", cascade="all, delete-orphan"
+    )
+
+
+class PlanServiceFeature(IDMixin, TimestampMixin, Base):
+    __tablename__ = "plan_service_features"
+    __table_args__ = (UniqueConstraint("plan_id", "service_id", name="uq_plan_service"),)
+
+    plan_id: Mapped[int] = mapped_column(
+        ForeignKey("service_plans.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    service_id: Mapped[int] = mapped_column(
+        ForeignKey("managed_services.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    value_text: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    value_number: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_boolean: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    allowed_value_id: Mapped[int | None] = mapped_column(
+        ForeignKey("service_allowed_values.id", ondelete="SET NULL"), nullable=True
+    )
+    coverage: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    frequency: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    response_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    resolution_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sla_percent: Mapped[float | None] = mapped_column(Float, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    plan: Mapped["ServicePlan"] = relationship(back_populates="features")
+    service: Mapped["ManagedService"] = relationship()
+    allowed_value: Mapped["ServiceAllowedValue | None"] = relationship()
+
+    @property
+    def service_code(self) -> str | None:
+        return self.service.code if self.service else None
+
+    @property
+    def service_name(self) -> str | None:
+        return self.service.name if self.service else None
+
+    @property
+    def category_name(self) -> str | None:
+        return self.service.category_name if self.service else None
+
+    @property
+    def configuration_type(self) -> str | None:
+        return self.service.configuration_type if self.service else None
+
+    @property
+    def allowed_value_label(self) -> str | None:
+        if not self.allowed_value:
+            return None
+        return self.allowed_value.label or self.allowed_value.value
+
+    @property
+    def display_value(self) -> str | None:
+        if self.value_text:
+            return self.value_text
+        if self.allowed_value:
+            return self.allowed_value.label or self.allowed_value.value
+        if self.coverage:
+            return self.coverage
+        if self.frequency:
+            return self.frequency
+        if self.sla_percent is not None:
+            return f"{self.sla_percent:g}%"
+        if self.value_number is not None:
+            return f"{self.value_number:g}"
+        if self.value_boolean is not None:
+            return "Yes" if self.value_boolean else "No"
+        return None
+
+
+class ServiceAuditLog(IDMixin, TimestampMixin, Base):
+    __tablename__ = "service_audit_logs"
+
+    entity_type: Mapped[str] = mapped_column(String(60), index=True, nullable=False)
+    entity_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    action: Mapped[str] = mapped_column(String(40), nullable=False)
+    changed_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    changes_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    before_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    after_json: Mapped[str | None] = mapped_column(Text, nullable=True)

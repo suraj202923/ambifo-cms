@@ -41,6 +41,7 @@ import type {
   Sow,
   SowSectionIn,
   CustomerDocument,
+  DocumentType,
   Diagram,
   DiagramGeneratePayload,
   DiagramSavePayload,
@@ -67,6 +68,44 @@ MeetingAvailability,
   DocusignConfig,
 } from './types'
 import { api, getToken } from './client'
+
+export function billingProfileFromCustomer(
+  customer: CustomerCreate,
+  customerId: number,
+): BillingCustomerCreate {
+  const mainAddress = (customer.main_page_address ?? '').trim() || null
+  const looksLikeWebsite = (value: string | null) =>
+    !!value && (/^(https?:\/\/|www\.)/i.test(value) || value.includes('.'))
+  const companyName = (customer.account_name ?? '').trim() || customer.customer_name
+  const tradingName = (customer.account_name ?? '').trim()
+  return {
+    customer_id: customerId,
+    company_name: companyName,
+    trading_name: tradingName && tradingName !== customer.customer_name ? customer.customer_name : null,
+    registration_number: null,
+    website: looksLikeWebsite(mainAddress) ? mainAddress : null,
+    address_line1: looksLikeWebsite(mainAddress) ? null : mainAddress,
+    industry: null,
+    billing_contact_name: customer.customer_name,
+    billing_email: (customer.email ?? '').trim() || null,
+    billing_cc_emails: customer.alternate_emails?.trim() || null,
+    billing_phone: customer.phone?.trim() || null,
+    city: customer.city?.trim() || null,
+    account_manager_name: customer.account_manager_name?.trim() || null,
+    account_manager_email: customer.account_manager_email?.trim() || null,
+    status: 'active',
+    onboarded_at: new Date().toISOString().slice(0, 10),
+    payment_terms: 'Net 30',
+    currency: 'USD',
+    payment_method: 'bank_transfer',
+    billing_cycle: 'monthly',
+    tax_rate: 0,
+    credit_limit: 0,
+    invoice_delivery: 'email',
+    contract_reference: customer.opportunity_id?.trim() || null,
+    notes: customer.comment?.trim() || null,
+  }
+}
 
 export const authApi = {
   login: (username: string, password: string) =>
@@ -308,12 +347,19 @@ export const documentApi = {
     const qs = recipientEmail ? `?recipient_email=${encodeURIComponent(recipientEmail)}` : ''
     return api<Sow>(`/api/documents/sows/${id}/send${qs}`, { method: 'POST', body: {} })
   },
-  list: (customerId?: number) =>
-    api<CustomerDocument[]>(customerId ? `/api/documents?customer_id=${customerId}` : '/api/documents'),
-upload: async (customerId: number, file: File, description?: string) => {
+  list: (customerId?: number, docType?: DocumentType) => {
+    const qs = new URLSearchParams()
+    if (customerId) qs.set('customer_id', String(customerId))
+    if (docType) qs.set('doc_type', docType)
+    const suffix = qs.toString()
+    return api<CustomerDocument[]>(`/api/documents${suffix ? `?${suffix}` : ''}`)
+  },
+  update: (id: number, payload: { doc_type?: DocumentType; description?: string | null }) =>
+    api<CustomerDocument>(`/api/documents/${id}`, { method: 'PATCH', body: payload }),
+  upload: async (customerId: number, file: File, description?: string, docType: DocumentType = 'opportunity') => {
     const fd = new FormData()
     fd.append('file', file)
-    const qs = new URLSearchParams({ customer_id: String(customerId) })
+    const qs = new URLSearchParams({ customer_id: String(customerId), doc_type: docType })
     if (description) qs.set('description', description)
     const resp = await fetch(`${API_BASE}/api/documents?${qs}`, {
       method: 'POST',

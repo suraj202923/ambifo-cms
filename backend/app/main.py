@@ -57,8 +57,41 @@ async def lifespan(app: FastAPI):
         ensure_column("email_bulk_csv_executions", "scheduled_at", "TIMESTAMP WITH TIME ZONE")
         ensure_column("email_logs", "replied_at", "TIMESTAMP WITH TIME ZONE")
         ensure_column("email_logs", "lead_id", "INTEGER")
+        added_doc_type = ensure_column(
+            "customer_documents", "doc_type", "VARCHAR(30) DEFAULT 'opportunity' NOT NULL"
+        )
+        billing_columns = {
+            "trading_name": "VARCHAR(255)",
+            "registration_number": "VARCHAR(120)",
+            "website": "VARCHAR(500)",
+            "industry": "VARCHAR(120)",
+            "billing_contact_name": "VARCHAR(160)",
+            "billing_cc_emails": "TEXT",
+            "account_manager_name": "VARCHAR(160)",
+            "account_manager_email": "VARCHAR(255)",
+            "status": "VARCHAR(30) DEFAULT 'active' NOT NULL",
+            "onboarded_at": "DATE",
+            "payment_method": "VARCHAR(40) DEFAULT 'bank_transfer' NOT NULL",
+            "po_number": "VARCHAR(120)",
+            "billing_cycle": "VARCHAR(30) DEFAULT 'monthly' NOT NULL",
+            "tax_rate": "FLOAT DEFAULT 0 NOT NULL",
+            "credit_limit": "FLOAT DEFAULT 0 NOT NULL",
+            "invoice_prefix": "VARCHAR(40)",
+            "invoice_delivery": "VARCHAR(30) DEFAULT 'email' NOT NULL",
+            "invoice_notes": "TEXT",
+            "contract_reference": "VARCHAR(160)",
+            "contract_start_date": "DATE",
+            "contract_end_date": "DATE",
+        }
+        added_billing_columns = False
+        for column, ddl in billing_columns.items():
+            added_billing_columns = ensure_column("billing_customers", column, ddl) or added_billing_columns
         db = SessionLocal()
         try:
+            if added_doc_type:
+                backfill_document_types(db)
+            if added_billing_columns:
+                backfill_billing_onboarding(db)
             seed_lookups(db)
             from .routers.email import seed_default_templates
             seed_default_templates(db)
@@ -77,6 +110,55 @@ async def lifespan(app: FastAPI):
             finally:
                 lock_conn.close()
     yield
+
+
+def backfill_document_types(db) -> None:
+    from .models.documents import CustomerDocument
+
+    changed = False
+    docs = db.query(CustomerDocument).filter(CustomerDocument.doc_type == "opportunity").all()
+    for doc in docs:
+        description = (doc.description or "").lower()
+        if "bill" in description or "mrr" in description:
+            doc.doc_type = "billing"
+        elif "architecture" in description or "diagram" in description:
+            doc.doc_type = "manage_services"
+        else:
+            continue
+        changed = True
+    if changed:
+        db.commit()
+
+
+def backfill_billing_onboarding(db) -> None:
+    from .models.billing import BillingCustomer
+
+    changed = False
+    for profile in db.query(BillingCustomer).all():
+        customer = profile.customer
+        if not customer:
+            continue
+        values = {
+            "billing_contact_name": customer.customer_name,
+            "billing_email": customer.email,
+            "billing_phone": customer.phone,
+            "city": customer.city,
+            "account_manager_name": customer.account_manager_name,
+            "account_manager_email": customer.account_manager_email,
+            "website": customer.main_page_address,
+        }
+        for field, value in values.items():
+            if getattr(profile, field):
+                continue
+            if not value:
+                continue
+            setattr(profile, field, value)
+            changed = True
+        if profile.address_line1 == customer.main_page_address and customer.main_page_address:
+            profile.address_line1 = None
+            changed = True
+    if changed:
+        db.commit()
 
 
 def seed_lookups(db) -> None:

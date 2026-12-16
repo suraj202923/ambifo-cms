@@ -21,6 +21,9 @@ class CustomerDocument(IDMixin, Base):
     file_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     mime_type: Mapped[str | None] = mapped_column(String(120), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    doc_type: Mapped[str] = mapped_column(
+        String(30), default="opportunity", nullable=False, index=True
+    )
     docusign_envelope_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     docusign_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
     docusign_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

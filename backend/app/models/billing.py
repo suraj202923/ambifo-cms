@@ -32,9 +32,36 @@ class BillingCustomer(IDMixin, TimestampMixin, Base):
     postal_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     country: Mapped[str | None] = mapped_column(String(120), nullable=True)
     tax_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    trading_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    registration_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    website: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    industry: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    billing_contact_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    billing_cc_emails: Mapped[str | None] = mapped_column(Text, nullable=True)
+    account_manager_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    account_manager_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(30), default="active", nullable=False, index=True
+    )
+    onboarded_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     payment_terms: Mapped[str] = mapped_column(String(80), default="Net 30", nullable=False)
     currency: Mapped[str] = mapped_column(String(10), default="USD", nullable=False)
+    payment_method: Mapped[str] = mapped_column(
+        String(40), default="bank_transfer", nullable=False
+    )
     po_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    po_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    billing_cycle: Mapped[str] = mapped_column(String(30), default="monthly", nullable=False)
+    tax_rate: Mapped[float] = mapped_column(Float, default=0, nullable=False)
+    credit_limit: Mapped[float] = mapped_column(Float, default=0, nullable=False)
+    invoice_prefix: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    invoice_delivery: Mapped[str] = mapped_column(
+        String(30), default="email", nullable=False
+    )
+    invoice_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    contract_reference: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    contract_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    contract_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     customer: Mapped["Customer"] = relationship("Customer")

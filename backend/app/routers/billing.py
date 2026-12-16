@@ -114,7 +114,12 @@ def list_billing_customers(
         q = q.filter(
             or_(
                 BillingCustomer.company_name.ilike(like),
+                BillingCustomer.trading_name.ilike(like),
+                BillingCustomer.billing_contact_name.ilike(like),
                 BillingCustomer.billing_email.ilike(like),
+                BillingCustomer.tax_id.ilike(like),
+                BillingCustomer.registration_number.ilike(like),
+                BillingCustomer.invoice_prefix.ilike(like),
                 Customer.customer_name.ilike(like),
                 Customer.email.ilike(like),
             )

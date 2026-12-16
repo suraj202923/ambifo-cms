@@ -2,7 +2,8 @@ import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, ExternalLink, Eye, FileArchive, FileImage, FileSpreadsheet, FileText, Film, FolderUp, Mail, Search, Trash2 } from 'lucide-react'
 import { customerApi, documentApi } from '../api'
-import { Button, Badge, EmptyState, Field, FilePreviewModal, inputCls, PageHead, Panel, selectCls, Spinner, isTextPreview } from '../components/ui'
+import { DOCUMENT_TYPES, documentTypeShortLabels, type DocumentType } from '../api/types'
+import { Button, Badge, DocumentTypeBadge, DocumentTypeSelect, EmptyState, Field, FilePreviewModal, inputCls, PageHead, Panel, selectCls, Spinner, isTextPreview } from '../components/ui'
 
 function formatRelative(iso: string): string {
   const d = new Date(iso)
@@ -279,6 +280,8 @@ function FilesTab() {
   const docs = useQuery({ queryKey: ['customer-documents'], queryFn: () => documentApi.list() })
 
   const [customerId, setCustomerId] = useState('')
+  const [docType, setDocType] = useState<DocumentType>('opportunity')
+  const [typeFilter, setTypeFilter] = useState<DocumentType | 'all'>('all')
   const [description, setDescription] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -300,6 +303,9 @@ function FilesTab() {
     if (!customerId) return []
     const list = docs.data ?? []
     let result = list.filter((d) => d.customer_id === Number(customerId))
+    if (typeFilter !== 'all') {
+      result = result.filter((d) => d.doc_type === typeFilter)
+    }
     const q = search.trim().toLowerCase()
     if (q) {
       result = result.filter((d) =>
@@ -309,10 +315,10 @@ function FilesTab() {
       )
     }
     return result
-  }, [docs.data, search, customerId, customerName])
+  }, [docs.data, search, customerId, customerName, typeFilter])
 
   const uploadMutation = useMutation({
-    mutationFn: (file: File) => documentApi.upload(Number(customerId), file, description || undefined),
+    mutationFn: (file: File) => documentApi.upload(Number(customerId), file, description || undefined, docType),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['customer-documents'] })
       setDescription('')
@@ -375,6 +381,9 @@ function FilesTab() {
               ))}
             </select>
           </Field>
+          <Field label="Document type">
+            <DocumentTypeSelect value={docType} onChange={setDocType} />
+          </Field>
           <Field label="Description">
             <input className={inputCls} value={description} onChange={(e) => setDescription(e.target.value)} />
           </Field>
@@ -423,6 +432,33 @@ function FilesTab() {
             <input className={`${inputCls} w-56 pl-9`} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search files…" />
           </div>
         </div>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTypeFilter('all')}
+            className={`rounded-full border px-3 py-1.5 font-display text-xs font-bold transition-colors ${
+              typeFilter === 'all'
+                ? 'border-brand-teal bg-brand-teal text-white'
+                : 'border-slate-200 bg-white text-slate-500 hover:border-brand-teal/40 hover:text-brand-teal-dark'
+            }`}
+          >
+            All types
+          </button>
+          {DOCUMENT_TYPES.map((type) => (
+            <button
+              key={type}
+              type="button"
+              onClick={() => setTypeFilter(type)}
+              className={`rounded-full border px-3 py-1.5 font-display text-xs font-bold transition-colors ${
+                typeFilter === type
+                  ? 'border-brand-teal bg-brand-teal text-white'
+                  : 'border-slate-200 bg-white text-slate-500 hover:border-brand-teal/40 hover:text-brand-teal-dark'
+              }`}
+            >
+              {documentTypeShortLabels[type]}
+            </button>
+          ))}
+        </div>
         {docs.isLoading ? (
           <Spinner label="Loading files" />
         ) : (
@@ -449,6 +485,7 @@ function FilesTab() {
                     </div>
                   </div>
                   <div className="flex items-center gap-1">
+                    <DocumentTypeBadge type={d.doc_type} short />
                     <Badge tone="neutral">{meta.badge}</Badge>
                     {d.blob_url && (
                       <a className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-brand-teal/10 hover:text-brand-teal-dark" title="Open in OneDrive" href={d.blob_url} target="_blank" rel="noopener noreferrer">

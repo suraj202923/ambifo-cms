@@ -1,6 +1,12 @@
 from datetime import date, datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+BillingStatus = Literal["onboarding", "active", "suspended", "archived"]
+PaymentMethod = Literal["bank_transfer", "credit_card", "ach", "cheque", "portal"]
+BillingCycle = Literal["monthly", "quarterly", "annual", "one_time"]
+InvoiceDelivery = Literal["email", "portal", "postal"]
 
 
 # ------------------------------------------------------------------ Billing customer
@@ -16,9 +22,30 @@ class BillingCustomerBase(BaseModel):
     postal_code: str | None = None
     country: str | None = None
     tax_id: str | None = None
+    trading_name: str | None = None
+    registration_number: str | None = None
+    website: str | None = None
+    industry: str | None = None
+    billing_contact_name: str | None = None
+    billing_cc_emails: str | None = None
+    account_manager_name: str | None = None
+    account_manager_email: str | None = None
+    status: BillingStatus = "active"
+    onboarded_at: date | None = None
     payment_terms: str = "Net 30"
     currency: str = "USD"
+    payment_method: PaymentMethod = "bank_transfer"
     po_required: bool = False
+    po_number: str | None = None
+    billing_cycle: BillingCycle = "monthly"
+    tax_rate: float = Field(default=0, ge=0, le=100)
+    credit_limit: float = Field(default=0, ge=0)
+    invoice_prefix: str | None = None
+    invoice_delivery: InvoiceDelivery = "email"
+    invoice_notes: str | None = None
+    contract_reference: str | None = None
+    contract_start_date: date | None = None
+    contract_end_date: date | None = None
     notes: str | None = None
 
 
@@ -37,9 +64,30 @@ class BillingCustomerUpdate(BaseModel):
     postal_code: str | None = None
     country: str | None = None
     tax_id: str | None = None
+    trading_name: str | None = None
+    registration_number: str | None = None
+    website: str | None = None
+    industry: str | None = None
+    billing_contact_name: str | None = None
+    billing_cc_emails: str | None = None
+    account_manager_name: str | None = None
+    account_manager_email: str | None = None
+    status: BillingStatus | None = None
+    onboarded_at: date | None = None
     payment_terms: str | None = None
     currency: str | None = None
+    payment_method: PaymentMethod | None = None
     po_required: bool | None = None
+    po_number: str | None = None
+    billing_cycle: BillingCycle | None = None
+    tax_rate: float | None = Field(default=None, ge=0, le=100)
+    credit_limit: float | None = Field(default=None, ge=0)
+    invoice_prefix: str | None = None
+    invoice_delivery: InvoiceDelivery | None = None
+    invoice_notes: str | None = None
+    contract_reference: str | None = None
+    contract_start_date: date | None = None
+    contract_end_date: date | None = None
     notes: str | None = None
 
 

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { BadgeDollarSign, Boxes, Briefcase, Building2, Calculator, CalendarClock, CheckSquare, ChevronLeft, ChevronRight, Cloud, CreditCard, Download, ExternalLink, FileSpreadsheet, FileText, GitBranch, Globe, Layers, Mail, MapPin, MessageSquareText, Pencil, Phone, Plus, Square, Tag, Trash2, TrendingUp, Trophy, Truck, Upload, UserCheck, Users, X } from 'lucide-react'
-import { billingApi, customerApi, diagramApi, documentApi, importApi } from '../api'
+import { billingApi, billingProfileFromCustomer, customerApi, diagramApi, documentApi, importApi } from '../api'
 import type { Customer, CustomerCreate, CustomerStats, Lookups } from '../api/types'
 import { Badge, Button, EmptyState, Field, inputCls, PageHead, selectCls, Spinner } from '../components/ui'
 import { buildStarterXml } from '../lib/drawio'
@@ -116,16 +116,7 @@ export default function CustomersPage() {
       const existing = billingProfiles?.find((b) => b.customer_id === saved.id) ?? null
       try {
         if (enrollBilling && !existing) {
-          await billingApi.createCustomer({
-            customer_id: saved.id,
-            company_name: payload.account_name || payload.customer_name,
-            billing_email: (payload.email ?? '').trim() || null,
-            billing_phone: (payload.phone ?? '').trim() || null,
-            address_line1: (payload.main_page_address ?? '').trim() || null,
-            city: (payload.city ?? '').trim() || null,
-            payment_terms: 'Net 30',
-            currency: 'USD',
-          })
+          await billingApi.createCustomer(billingProfileFromCustomer(payload, saved.id))
         } else if (!enrollBilling && existing) {
           await billingApi.deleteCustomer(existing.id)
         }
@@ -138,7 +129,7 @@ export default function CustomersPage() {
       }
       if (billMrrFile) {
         try {
-          await documentApi.upload(saved.id, billMrrFile, 'Bill & MRR')
+          await documentApi.upload(saved.id, billMrrFile, 'Bill & MRR', 'billing')
         } catch (e) {
           const message = e instanceof Error
             ? `Customer saved, but Bill & MRR document upload failed: ${e.message}`
@@ -182,7 +173,7 @@ export default function CustomersPage() {
         aws_calculator_link: link,
       })
       const docFile = new File([xml], `AWS-Architecture-${customerId}.drawio`, { type: 'application/xml' })
-      await documentApi.upload(customerId, docFile, 'Architecture flow (draw.io)')
+      await documentApi.upload(customerId, docFile, 'Architecture flow (draw.io)', 'manage_services')
       queryClient.invalidateQueries({ queryKey: ['diagrams'] })
       queryClient.invalidateQueries({ queryKey: ['customer-documents'] })
       setAutoNote('Architecture flow created & saved as document')
@@ -692,16 +683,16 @@ export default function CustomersPage() {
                   <MessageSquareText size={15} />
                 </span>
                 <div>
-                  <h3 className="font-display text-sm font-bold text-navy-900">History</h3>
-                  <p className="text-[11px] text-slate-400">Internal context for the team</p>
+                  <h3 className="font-display text-sm font-bold text-navy-900">Internal notes</h3>
+                  <p className="text-[11px] text-slate-400">Context for the team only — not shown to the customer</p>
                 </div>
               </div>
-              <Field label="Comment">
+              <Field label="Internal notes">
                 <textarea
                   className={`${inputCls} min-h-[90px] resize-y`}
                   value={form.comment ?? ''}
                   onChange={(e) => set('comment', e.target.value)}
-                  placeholder="Internal notes about this opportunity"
+                  placeholder="Key context, decisions, or follow-up background"
                 />
               </Field>
             </section>

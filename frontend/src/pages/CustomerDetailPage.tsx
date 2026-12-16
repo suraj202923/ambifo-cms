@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import {
+  Activity,
   ArrowLeft,
   Banknote,
   Boxes,
@@ -9,6 +10,7 @@ import {
   Building2,
   Calculator,
   CalendarClock,
+  Clock3,
   Cloud,
   CreditCard,
   Download,
@@ -22,12 +24,15 @@ import {
   Film,
   FolderUp,
   Globe,
+  History as HistoryIcon,
   Info,
   Mail,
   MapPin,
   MessageSquareText,
   Pencil,
   Phone,
+  Plus,
+  RefreshCw,
   Tag,
   Trash2,
   Truck,
@@ -35,11 +40,14 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { billingApi, customerApi, documentApi } from '../api'
-import type { CustomerCreate } from '../api/types'
+import { billingApi, billingProfileFromCustomer, customerApi, documentApi } from '../api'
+import { DOCUMENT_TYPES } from '../api/types'
+import type { CustomerCreate, DocumentType, History as HistoryEntry } from '../api/types'
 import {
   Badge,
   Button,
+  DocumentTypeBadge,
+  DocumentTypeSelect,
   EmptyState,
   Field,
   FilePreviewModal,
@@ -52,7 +60,7 @@ import {
   Spinner,
 } from '../components/ui'
 
-type Tab = 'details' | 'documents' | 'financials'
+type Tab = 'details' | 'documents' | 'financials' | 'history'
 
 function BillMrrUpload({ customerId }: { customerId: number }) {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -60,7 +68,7 @@ function BillMrrUpload({ customerId }: { customerId: number }) {
   const [message, setMessage] = useState<string | null>(null)
 
   const uploadMutation = useMutation({
-    mutationFn: (file: File) => documentApi.upload(customerId, file, 'Bill & MRR'),
+    mutationFn: (file: File) => documentApi.upload(customerId, file, 'Bill & MRR', 'billing'),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['customer-documents'] })
       queryClient.invalidateQueries({ queryKey: ['customer-documents', customerId] })
@@ -129,22 +137,14 @@ export default function CustomerDetailPage() {
     mutationFn: async (payload: CustomerCreate) => {
       await customerApi.update(customerId, payload)
       if (enrollBilling && !billingProfile) {
-        await billingApi.createCustomer({
-          customer_id: customerId,
-          company_name: payload.account_name || payload.customer_name,
-          billing_email: payload.email || null,
-          billing_phone: payload.phone || null,
-          address_line1: payload.main_page_address || null,
-          city: payload.city || null,
-          payment_terms: 'Net 30',
-          currency: 'USD',
-        })
+        await billingApi.createCustomer(billingProfileFromCustomer(payload, customerId))
       } else if (!enrollBilling && billingProfile) {
         await billingApi.deleteCustomer(billingProfile.id)
       }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['customer', customerId] })
+      queryClient.invalidateQueries({ queryKey: ['customer-history', customerId] })
       queryClient.invalidateQueries({ queryKey: ['customers'] })
       queryClient.invalidateQueries({ queryKey: ['customer-stats'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
@@ -201,6 +201,7 @@ export default function CustomerDetailPage() {
     { key: 'details', label: 'Details', icon: Info },
     { key: 'documents', label: 'Documents', icon: FileText },
     { key: 'financials', label: 'Financials', icon: Banknote },
+    { key: 'history', label: 'History', icon: HistoryIcon },
   ]
 
   return (
@@ -299,9 +300,10 @@ export default function CustomerDetailPage() {
       </div>
 
       <div key={tab} className="animate-fade-in">
-        {tab === 'details' && <DetailsTab customerId={customerId} />}
+        {tab === 'details' && <DetailsTab customerId={customerId} onOpenHistory={() => setTab('history')} />}
         {tab === 'documents' && <DocumentsTab customerId={customerId} />}
         {tab === 'financials' && <FinancialsTab customerId={customerId} />}
+        {tab === 'history' && <HistoryTab customerId={customerId} />}
       </div>
 
       {editing && form && (
@@ -568,16 +570,16 @@ export default function CustomerDetailPage() {
                     <MessageSquareText size={15} />
                   </span>
                   <div>
-                    <h3 className="font-display text-sm font-bold text-navy-900">History</h3>
-                    <p className="text-[11px] text-slate-400">Internal context for the team</p>
+                    <h3 className="font-display text-sm font-bold text-navy-900">Internal notes</h3>
+                    <p className="text-[11px] text-slate-400">Context for the team only — not shown to the customer</p>
                   </div>
                 </div>
-                <Field label="History">
+                <Field label="Internal notes">
                   <textarea
                     className={`${inputCls} min-h-[90px] resize-y`}
                     value={form.comment ?? ''}
                     onChange={(e) => setField('comment', e.target.value)}
-                    placeholder="Internal history about this opportunity"
+                    placeholder="Key context, decisions, or follow-up background"
                   />
                 </Field>
               </section>
@@ -605,7 +607,7 @@ export default function CustomerDetailPage() {
   )
 }
 
-function DetailsTab({ customerId }: { customerId: number }) {
+function DetailsTab({ customerId, onOpenHistory }: { customerId: number; onOpenHistory: () => void }) {
   const { data: customer } = useQuery({
     queryKey: ['customer', customerId],
     queryFn: () => customerApi.get(customerId),
@@ -743,20 +745,31 @@ function DetailsTab({ customerId }: { customerId: number }) {
           </div>
         </section>
 
-        {customer.comment && (
-          <section>
-            <div className="mb-3 flex items-center gap-2.5">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand-teal/10 text-brand-teal-dark">
-                <MessageSquareText size={15} />
-              </span>
-              <div>
-                <h3 className="font-display text-sm font-bold text-navy-900">History</h3>
-                <p className="text-[11px] text-slate-400">Internal context for the team</p>
-              </div>
+        <section>
+          <div className="mb-3 flex flex-wrap items-center gap-2.5">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand-teal/10 text-brand-teal-dark">
+              <MessageSquareText size={15} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display text-sm font-bold text-navy-900">Internal notes</h3>
+              <p className="text-[11px] text-slate-400">Context for the team only — not shown to the customer</p>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-sm leading-relaxed text-slate-700">{customer.comment}</div>
-          </section>
-        )}
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-brand-teal/25 bg-brand-teal/5 px-3 py-1.5 font-display text-xs font-bold text-brand-teal-dark transition-colors hover:bg-brand-teal/10"
+            >
+              <HistoryIcon size={13} /> View activity timeline
+            </button>
+          </div>
+          {customer.comment ? (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-sm leading-relaxed whitespace-pre-wrap text-slate-700">{customer.comment}</div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/40 p-4 text-sm text-slate-400">
+              No internal notes yet. Use Edit to add background for your team.
+            </div>
+          )}
+        </section>
 
         <div className="flex flex-wrap gap-x-8 gap-y-2 border-t border-slate-100 pt-4 text-xs text-slate-400">
           <span>Created <span className="font-semibold text-slate-600">{new Date(customer.created_at).toLocaleString()}</span></span>
@@ -764,6 +777,241 @@ function DetailsTab({ customerId }: { customerId: number }) {
         </div>
       </div>
     </Panel>
+  )
+}
+
+type HistoryFilter = 'all' | 'notes' | 'email' | 'changes'
+
+const historyActionLabels: Record<string, string> = {
+  created: 'Opportunity created',
+  updated: 'Details updated',
+  update: 'Details updated',
+  bulk_status: 'Status updated in bulk',
+  bulk_segment: 'Segment updated in bulk',
+  bulk_assign: 'Assignment updated in bulk',
+  document: 'Document added',
+  email: 'Email sent',
+  lead: 'Moved to lead',
+  note: 'Note added',
+  call: 'Call logged',
+  meeting: 'Meeting logged',
+}
+
+const historyFieldLabels: Record<string, string> = {
+  email: 'Email',
+  customer_name: 'Customer name',
+  phone: 'Phone',
+  deal_status: 'Deal status',
+  segment: 'Segment',
+  next_action_planned: 'Next action',
+  assign_to_user_id: 'Assignee',
+}
+
+function historyLabel(entry: HistoryEntry): string {
+  const action = entry.action.toLowerCase()
+  if (action.startsWith('email')) return 'Email sent'
+  return historyActionLabels[action] ?? action.replace(/[_-]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
+}
+
+function historyTone(entry: HistoryEntry): 'neutral' | 'teal' | 'cyan' | 'green' | 'coral' | 'navy' {
+  const action = entry.action.toLowerCase()
+  if (entry.tag_name === 'email' || action.startsWith('email')) return 'cyan'
+  if (['note', 'call', 'meeting'].includes(action)) return 'green'
+  if (action === 'created') return 'teal'
+  if (action === 'document') return 'navy'
+  if (action === 'lead' || entry.tag_name === 'lead') return 'coral'
+  return 'neutral'
+}
+
+const historyToneClasses: Record<'neutral' | 'teal' | 'cyan' | 'green' | 'coral' | 'navy', string> = {
+  neutral: 'bg-slate-100 text-slate-500',
+  teal: 'bg-brand-teal/15 text-brand-teal-dark',
+  cyan: 'bg-cyan-100 text-cyan-700',
+  green: 'bg-green-100 text-green-700',
+  coral: 'bg-red-100 text-red-600',
+  navy: 'bg-navy-900/10 text-navy-800',
+}
+
+function historyIcon(entry: HistoryEntry) {
+  const action = entry.action.toLowerCase()
+  if (entry.tag_name === 'email' || action.startsWith('email')) return Mail
+  if (action === 'document') return FileText
+  if (action === 'created') return Plus
+  if (['note', 'call', 'meeting'].includes(action)) return MessageSquareText
+  if (action === 'lead') return Users
+  return RefreshCw
+}
+
+function historyFilterOf(entry: HistoryEntry): Exclude<HistoryFilter, 'all'> {
+  const action = entry.action.toLowerCase()
+  if (entry.tag_name === 'email' || action.startsWith('email')) return 'email'
+  if (['note', 'call', 'meeting'].includes(action) || entry.tag_name === 'note') return 'notes'
+  return 'changes'
+}
+
+function humanizeHistorySummary(summary: string): string {
+  return summary
+    .split(';')
+    .map((part) => {
+      const text = part.trim()
+      const match = text.match(/^([a-z_]+):\s*(.*?)\s*->\s*(.*)$/)
+      if (!match) return text
+      const field = match[1]
+      const before = match[2]
+      const after = match[3]
+      const label = historyFieldLabels[field] ?? field.replace(/_/g, ' ')
+      if (!before && after) return `${label} set to ${after}`
+      if (before && !after) return `${label} cleared (was ${before})`
+      return `${label} changed from ${before || '—'} to ${after || '—'}`
+    })
+    .filter(Boolean)
+    .join(' · ')
+}
+
+function HistoryTab({ customerId }: { customerId: number }) {
+  const queryClient = useQueryClient()
+  const [filter, setFilter] = useState<HistoryFilter>('all')
+  const [entryType, setEntryType] = useState<'note' | 'call' | 'meeting'>('note')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  const history = useQuery({
+    queryKey: ['customer-history', customerId],
+    queryFn: () => customerApi.history(customerId),
+    enabled: Number.isFinite(customerId) && customerId > 0,
+  })
+
+  const addMutation = useMutation({
+    mutationFn: (summary: string) => customerApi.addHistory(customerId, {
+      action: entryType,
+      tag_name: 'note',
+      changes_summary: summary,
+    }),
+    onSuccess: () => {
+      setNote('')
+      setError(null)
+      queryClient.invalidateQueries({ queryKey: ['customer-history', customerId] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : 'Could not add the entry'),
+  })
+
+  const entries = history.data ?? []
+  const visible = entries.filter((entry) => filter === 'all' || historyFilterOf(entry) === filter)
+  const filters: { key: HistoryFilter; label: string }[] = [
+    { key: 'all', label: 'All' },
+    { key: 'notes', label: 'Notes & calls' },
+    { key: 'email', label: 'Email' },
+    { key: 'changes', label: 'Changes' },
+  ]
+
+  return (
+    <div className="space-y-6">
+      <Panel className="scroll-fade">
+        <PanelTitle><Activity size={15} className="text-brand-teal" /> Activity history</PanelTitle>
+        <div className="mb-5 flex flex-wrap items-center gap-2">
+          {filters.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              onClick={() => setFilter(f.key)}
+              className={`rounded-full border px-3 py-1.5 font-display text-xs font-bold transition-colors ${
+                filter === f.key
+                  ? 'border-brand-teal bg-brand-teal text-white'
+                  : 'border-slate-200 bg-white text-slate-500 hover:border-brand-teal/40 hover:text-brand-teal-dark'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+          <span className="ml-auto flex items-center gap-2">
+            {history.data && <Badge tone="teal">{entries.length} events</Badge>}
+            <button
+              type="button"
+              disabled={history.isFetching}
+              onClick={() => void history.refetch()}
+              className="rounded-lg border border-slate-200 p-2 text-slate-400 transition-colors hover:border-brand-teal/40 hover:text-brand-teal-dark disabled:opacity-50"
+              title="Refresh history"
+            >
+              <RefreshCw size={14} className={history.isFetching ? 'animate-spin' : ''} />
+            </button>
+          </span>
+        </div>
+
+        {history.isLoading ? (
+          <Spinner label="Loading activity" />
+        ) : history.isError ? (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">Could not load activity history.</div>
+        ) : visible.length === 0 ? (
+          <EmptyState message={filter === 'all' ? 'No activity recorded for this opportunity yet' : 'No entries match this filter'} />
+        ) : (
+          <div className="relative space-y-4 before:absolute before:bottom-4 before:left-[15px] before:top-4 before:w-px before:bg-gradient-to-b before:from-brand-teal/40 before:via-slate-200 before:to-transparent">
+            {visible.map((entry) => {
+              const Icon = historyIcon(entry)
+              return (
+                <div key={`${entry.id}-${entry.created_at}`} className="relative pl-11">
+                  <span className={`absolute left-0 top-3 grid h-8 w-8 place-items-center rounded-full border-2 border-white shadow-sm ${historyToneClasses[historyTone(entry)]}`}>
+                    <Icon size={14} />
+                  </span>
+                  <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-4 transition-colors hover:border-brand-teal/30 hover:bg-white">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-display text-sm font-bold text-navy-900">{historyLabel(entry)}</span>
+                      {entry.tag_name && <Badge tone={historyTone(entry)}>{entry.tag_name}</Badge>}
+                      <span className="ml-auto inline-flex items-center gap-1 text-xs text-slate-400">
+                        <Clock3 size={12} /> {formatRelative(entry.created_at)}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-slate-600">
+                      {humanizeHistorySummary(entry.changes_summary)}
+                    </p>
+                    {entry.remark && (
+                      <p className="mt-2 rounded-lg border border-slate-100 bg-white px-3 py-2 text-xs text-slate-500">{entry.remark}</p>
+                    )}
+                    <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-400">
+                      <UserCheck size={12} /> {entry.changed_by || 'system'}
+                      <span className="text-slate-300">·</span>
+                      {new Date(entry.created_at).toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </Panel>
+
+      <Panel className="scroll-fade" style={{ animationDelay: '0.05s' }}>
+        <PanelTitle><MessageSquareText size={15} className="text-brand-teal" /> Log an interaction</PanelTitle>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[160px_1fr_auto] sm:items-end">
+          <Field label="Type">
+            <select className={selectCls} value={entryType} onChange={(e) => setEntryType(e.target.value as typeof entryType)}>
+              <option value="note">Note</option>
+              <option value="call">Call</option>
+              <option value="meeting">Meeting</option>
+            </select>
+          </Field>
+          <Field label="What happened">
+            <textarea
+              className={`${inputCls} min-h-[82px] resize-y`}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="e.g. Confirmed migration scope with the CTO; follow up with pricing on Friday."
+            />
+          </Field>
+          <Button
+            icon={<Plus size={14} />}
+            disabled={addMutation.isPending || !note.trim()}
+            onClick={() => {
+              setError(null)
+              addMutation.mutate(note.trim())
+            }}
+          >
+            {addMutation.isPending ? 'Adding…' : 'Add entry'}
+          </Button>
+        </div>
+        {error && <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">{error}</div>}
+      </Panel>
+    </div>
   )
 }
 
@@ -812,6 +1060,7 @@ function DocumentsTab({ customerId }: { customerId: number }) {
     queryFn: () => documentApi.sows(customerId),
   })
 
+  const [docType, setDocType] = useState<DocumentType>('opportunity')
   const [description, setDescription] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [selectedSow, setSelectedSow] = useState<number | null>(null)
@@ -824,13 +1073,20 @@ function DocumentsTab({ customerId }: { customerId: number }) {
   } | null>(null)
 
   const uploadMutation = useMutation({
-    mutationFn: (file: File) => documentApi.upload(customerId, file, description || undefined),
+    mutationFn: (file: File) => documentApi.upload(customerId, file, description || undefined, docType),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['customer-documents'] })
       setDescription('')
       if (fileRef.current) fileRef.current.value = ''
     },
     onError: (e) => setError(e instanceof Error ? e.message : 'Upload failed'),
+  })
+
+  const typeMutation = useMutation({
+    mutationFn: ({ id, doc_type }: { id: number; doc_type: DocumentType }) =>
+      documentApi.update(id, { doc_type }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['customer-documents'] }),
+    onError: (e) => setError(e instanceof Error ? e.message : 'Could not change document type'),
   })
 
   const deleteMutation = useMutation({
@@ -904,6 +1160,11 @@ function DocumentsTab({ customerId }: { customerId: number }) {
       <Panel className="scroll-fade">
         <PanelTitle><FolderUp size={15} className="text-brand-teal" /> Upload file</PanelTitle>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+          <div className="sm:w-56">
+            <Field label="Document type">
+              <DocumentTypeSelect value={docType} onChange={setDocType} />
+            </Field>
+          </div>
           <div className="flex-1">
             <Field label="Description">
               <input
@@ -938,50 +1199,70 @@ function DocumentsTab({ customerId }: { customerId: number }) {
         </div>
         {docs.isLoading ? (
           <Spinner label="Loading files" />
-        ) : docs.data?.length ? (
-          <div className="space-y-2">
-            {docs.data.map((d) => {
-              const meta = fileMeta(d.original_filename)
-              const Icon = meta.icon
+        ) : (
+          <div className="space-y-6">
+            {DOCUMENT_TYPES.map((type) => {
+              const items = (docs.data ?? []).filter((d) => d.doc_type === type)
               return (
-                <div key={d.id} className="group flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-4 py-3 transition-colors hover:border-brand-teal/30 hover:bg-slate-50/60">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${meta.color} text-white shadow-sm`}>
-                      <Icon size={17} />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="truncate font-display text-sm font-semibold text-navy-900">{d.original_filename}</div>
-                      {d.description && <div className="truncate text-xs text-slate-500">{d.description}</div>}
-                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-400">
-                        <span>{formatBytes(d.file_size_bytes)}</span>
-                        <span className="text-slate-300">·</span>
-                        <span title={new Date(d.created_at).toLocaleString()}>{formatRelative(d.created_at)}</span>
-                      </div>
+                <section key={type}>
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <DocumentTypeBadge type={type} />
+                    <span className="text-xs text-slate-400">{items.length} file{items.length === 1 ? '' : 's'}</span>
+                  </div>
+                  {items.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/40 px-4 py-3 text-xs text-slate-400">No files in this category yet</div>
+                  ) : (
+                    <div className="space-y-2">
+                      {items.map((d) => {
+                        const meta = fileMeta(d.original_filename)
+                        const Icon = meta.icon
+                        return (
+                          <div key={d.id} className="group flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-4 py-3 transition-colors hover:border-brand-teal/30 hover:bg-slate-50/60">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${meta.color} text-white shadow-sm`}>
+                                <Icon size={17} />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="truncate font-display text-sm font-semibold text-navy-900">{d.original_filename}</div>
+                                {d.description && <div className="truncate text-xs text-slate-500">{d.description}</div>}
+                                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-400">
+                                  <span>{formatBytes(d.file_size_bytes)}</span>
+                                  <span className="text-slate-300">·</span>
+                                  <span title={new Date(d.created_at).toLocaleString()}>{formatRelative(d.created_at)}</span>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <DocumentTypeSelect
+                                value={d.doc_type}
+                                onChange={(doc_type) => typeMutation.mutate({ id: d.id, doc_type })}
+                                className="!w-auto !py-1 !text-[11px]"
+                              />
+                              <Badge tone="neutral">{meta.badge}</Badge>
+                              {d.blob_url && (
+                                <a className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-brand-teal/10 hover:text-brand-teal-dark" title="Open in OneDrive" href={d.blob_url} target="_blank" rel="noopener noreferrer">
+                                  <ExternalLink size={15} />
+                                </a>
+                              )}
+                              <button className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-brand-teal/10 hover:text-brand-teal-dark" title="View" onClick={() => view(d.id, d.original_filename, d.mime_type)}>
+                                <Eye size={15} />
+                              </button>
+                              <button className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-brand-teal/10 hover:text-brand-teal-dark" title="Download" onClick={() => download(d.id, d.original_filename)}>
+                                <Download size={15} />
+                              </button>
+                              <button className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500" title="Delete" onClick={() => { if (confirm('Delete this file?')) deleteMutation.mutate(d.id) }}>
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
                     </div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <Badge tone="neutral">{meta.badge}</Badge>
-                    {d.blob_url && (
-                      <a className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-brand-teal/10 hover:text-brand-teal-dark" title="Open in OneDrive" href={d.blob_url} target="_blank" rel="noopener noreferrer">
-                        <ExternalLink size={15} />
-                      </a>
-                    )}
-                    <button className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-brand-teal/10 hover:text-brand-teal-dark" title="View" onClick={() => view(d.id, d.original_filename, d.mime_type)}>
-                      <Eye size={15} />
-                    </button>
-                    <button className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-brand-teal/10 hover:text-brand-teal-dark" title="Download" onClick={() => download(d.id, d.original_filename)}>
-                      <Download size={15} />
-                    </button>
-                    <button className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500" title="Delete" onClick={() => { if (confirm('Delete this file?')) deleteMutation.mutate(d.id) }}>
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
+                  )}
+                </section>
               )
             })}
           </div>
-        ) : (
-          <EmptyState message="No files stored for this opportunity yet" />
         )}
       </Panel>
 

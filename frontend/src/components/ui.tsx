@@ -1,5 +1,11 @@
 import type { ReactNode } from 'react'
 import { Loader2, X } from 'lucide-react'
+import {
+  DOCUMENT_TYPES,
+  documentTypeLabels,
+  documentTypeShortLabels,
+  type DocumentType,
+} from '../api/types'
 
 export function FilePreviewModal({
   filename,
@@ -112,6 +118,38 @@ export function Badge({
     >
       {children}
     </span>
+  )
+}
+
+const documentTypeTones: Record<DocumentType, 'teal' | 'cyan' | 'green'> = {
+  opportunity: 'teal',
+  billing: 'cyan',
+  manage_services: 'green',
+}
+
+export function DocumentTypeBadge({ type, short = false }: { type: DocumentType; short?: boolean }) {
+  return <Badge tone={documentTypeTones[type]}>{short ? documentTypeShortLabels[type] : documentTypeLabels[type]}</Badge>
+}
+
+export function DocumentTypeSelect({
+  value,
+  onChange,
+  className = '',
+}: {
+  value: DocumentType
+  onChange: (type: DocumentType) => void
+  className?: string
+}) {
+  return (
+    <select
+      className={`${selectCls} ${className}`}
+      value={value}
+      onChange={(e) => onChange(e.target.value as DocumentType)}
+    >
+      {DOCUMENT_TYPES.map((type) => (
+        <option key={type} value={type}>{documentTypeLabels[type]}</option>
+      ))}
+    </select>
   )
 }
 

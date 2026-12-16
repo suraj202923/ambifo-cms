@@ -326,6 +326,22 @@ export interface Sow {
   updated_at: string
 }
 
+export const DOCUMENT_TYPES = ['opportunity', 'billing', 'manage_services'] as const
+
+export type DocumentType = typeof DOCUMENT_TYPES[number]
+
+export const documentTypeLabels: Record<DocumentType, string> = {
+  opportunity: 'Opportunity',
+  billing: 'Billing document',
+  manage_services: 'Manage services document',
+}
+
+export const documentTypeShortLabels: Record<DocumentType, string> = {
+  opportunity: 'Opportunity',
+  billing: 'Billing',
+  manage_services: 'Manage services',
+}
+
 export interface CustomerDocument {
   id: number
   customer_id: number
@@ -335,6 +351,7 @@ export interface CustomerDocument {
   file_size_bytes: number | null
   mime_type: string | null
   description: string | null
+  doc_type: DocumentType
   uploaded_by: string | null
   created_at: string
 }
@@ -469,6 +486,11 @@ extra_recipients?: string | null
 }
 
 // ------------------------------------------------------------------ Billing & Services
+export type BillingStatus = 'onboarding' | 'active' | 'suspended' | 'archived'
+export type PaymentMethod = 'bank_transfer' | 'credit_card' | 'ach' | 'cheque' | 'portal'
+export type BillingCycle = 'monthly' | 'quarterly' | 'annual' | 'one_time'
+export type InvoiceDelivery = 'email' | 'portal' | 'postal'
+
 export interface BillingCustomer {
   id: number
   customer_id: number
@@ -484,9 +506,30 @@ export interface BillingCustomer {
   postal_code: string | null
   country: string | null
   tax_id: string | null
+  trading_name: string | null
+  registration_number: string | null
+  website: string | null
+  industry: string | null
+  billing_contact_name: string | null
+  billing_cc_emails: string | null
+  account_manager_name: string | null
+  account_manager_email: string | null
+  status: BillingStatus
+  onboarded_at: string | null
   payment_terms: string
   currency: string
+  payment_method: PaymentMethod
   po_required: boolean
+  po_number: string | null
+  billing_cycle: BillingCycle
+  tax_rate: number
+  credit_limit: number
+  invoice_prefix: string | null
+  invoice_delivery: InvoiceDelivery
+  invoice_notes: string | null
+  contract_reference: string | null
+  contract_start_date: string | null
+  contract_end_date: string | null
   notes: string | null
   created_at: string
   updated_at: string
@@ -504,9 +547,30 @@ export interface BillingCustomerCreate {
   postal_code?: string | null
   country?: string | null
   tax_id?: string | null
+  trading_name?: string | null
+  registration_number?: string | null
+  website?: string | null
+  industry?: string | null
+  billing_contact_name?: string | null
+  billing_cc_emails?: string | null
+  account_manager_name?: string | null
+  account_manager_email?: string | null
+  status?: BillingStatus
+  onboarded_at?: string | null
   payment_terms?: string
   currency?: string
+  payment_method?: PaymentMethod
   po_required?: boolean
+  po_number?: string | null
+  billing_cycle?: BillingCycle
+  tax_rate?: number
+  credit_limit?: number
+  invoice_prefix?: string | null
+  invoice_delivery?: InvoiceDelivery
+  invoice_notes?: string | null
+  contract_reference?: string | null
+  contract_start_date?: string | null
+  contract_end_date?: string | null
   notes?: string | null
 }
 
