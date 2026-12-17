@@ -1,12 +1,17 @@
 from sqlalchemy.orm import Session
 
 from ..models.manage_services import (
+    ChangeSlaRule,
     ManagedService,
     PlanServiceFeature,
     ServiceAllowedValue,
     ServiceCategory,
     ServicePlan,
+    SlaProfile,
+    SlaRule,
 )
+
+AGREED_DUE_DATE = "Based on agreed due date"
 
 CATEGORIES = [
     ("Alert Management", "ALERT", 1),
@@ -267,6 +272,27 @@ SERVICES = [
 ]
 
 
+SLA_PROFILES = [
+    ("GENERAL_INCIDENT", "General Incident SLA", "general_incident", "Incident priorities across all packages."),
+    ("PACKAGE_INCIDENT", "Package-wise Incident SLA", "package_incident", "Plan-scoped incident response and resolution targets."),
+    ("CHANGE_REQUEST", "Change Request SLA", "change_request", "Approval and resolution targets for changes."),
+]
+
+SLA_PRIORITIES = [
+    ("P1", "Critical"),
+    ("P2", "High"),
+    ("P3", "Medium"),
+    ("P4", "Low"),
+]
+
+CHANGE_RULES = [
+    ("Standard", "Account / Sales Manager", "days"),
+    ("Minor", "Rapyder Project Delivery team", "days"),
+    ("Major", "Client & Account/Sales Manager", "days"),
+    ("Emergency", "Rapyder Project Delivery team", "hours"),
+]
+
+
 def _get_or_create(db: Session, model, lookup: dict, defaults: dict):
     row = db.query(model).filter_by(**lookup).first()
     if row:
@@ -380,5 +406,72 @@ def seed_manage_services(db: Session) -> None:
                     sla_percent=sla_percent,
                 )
             )
+
+    sla_profiles: dict[str, SlaProfile] = {}
+    for code, name, scope, description in SLA_PROFILES:
+        profile, _ = _get_or_create(
+            db,
+            SlaProfile,
+            {"code": code},
+            {
+                "name": name,
+                "scope": scope,
+                "description": description,
+                "status": "active",
+            },
+        )
+        sla_profiles[scope] = profile
+
+    for index, (priority_code, priority_label) in enumerate(SLA_PRIORITIES):
+        resolution_value = AGREED_DUE_DATE if priority_code == "P4" else None
+        resolution_unit = "text" if priority_code == "P4" else "minutes"
+        _get_or_create(
+            db,
+            SlaRule,
+            {
+                "profile_id": sla_profiles["general_incident"].id,
+                "plan_id": None,
+                "priority_code": priority_code,
+            },
+            {
+                "priority_label": priority_label,
+                "response_unit": "minutes",
+                "resolution_value": resolution_value,
+                "resolution_unit": resolution_unit,
+                "sort_order": index,
+            },
+        )
+        for plan_key, plan in plans.items():
+            _get_or_create(
+                db,
+                SlaRule,
+                {
+                    "profile_id": sla_profiles["package_incident"].id,
+                    "plan_id": plan.id,
+                    "priority_code": priority_code,
+                },
+                {
+                    "priority_label": f"{plan_key.title()} {priority_label}",
+                    "response_unit": "minutes",
+                    "resolution_value": resolution_value,
+                    "resolution_unit": resolution_unit,
+                    "sort_order": index,
+                },
+            )
+
+    for index, (change_type, approval_body, resolution_unit) in enumerate(CHANGE_RULES):
+        _get_or_create(
+            db,
+            ChangeSlaRule,
+            {
+                "profile_id": sla_profiles["change_request"].id,
+                "change_type": change_type,
+            },
+            {
+                "approval_body": approval_body,
+                "resolution_unit": resolution_unit,
+                "sort_order": index,
+            },
+        )
 
     db.commit()

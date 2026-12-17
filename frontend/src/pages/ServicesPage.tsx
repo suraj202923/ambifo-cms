@@ -102,9 +102,21 @@ export default function ServicesPage() {
   return (
     <div>
       <PageHead
-        title="Manage Services"
-        subtitle="Service catalog, customer subscriptions and invoices."
+        title="Billing Services (Legacy)"
+        subtitle="Billing catalog, customer subscriptions and invoices."
       />
+
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-teal/20 bg-brand-teal/5 px-4 py-3">
+        <span className="text-sm text-slate-600">
+          This page is for legacy billing operations. The MSP module is now under Manage Services.
+        </span>
+        <Link
+          to="/manage-services/configuration/categories"
+          className="inline-flex items-center gap-1 rounded-lg bg-brand-teal px-3 py-1.5 font-display text-xs font-bold text-white hover:bg-brand-teal-dark"
+        >
+          Open Manage Services →
+        </Link>
+      </div>
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {kpis.map((k) => (

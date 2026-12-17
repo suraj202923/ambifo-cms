@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { AuthProvider, useAuth } from './auth'
 import Layout from './components/Layout'
+import { ToastProvider } from './components/ToastProvider'
 import LoginPage from './pages/LoginPage'
 import DashboardPage from './pages/DashboardPage'
 import CustomersPage from './pages/CustomersPage'
@@ -18,6 +19,13 @@ import AdminPage from './pages/AdminPage'
 import MeetingsPage from './pages/MeetingsPage'
 import ConfigurationPage from './pages/ConfigurationPage'
 import PublicMeetingPage from './pages/PublicMeetingPage'
+import ManageServicesPage from './pages/manage-services/ManageServicesPage'
+import CategoriesPage from './pages/manage-services/configuration/CategoriesPage'
+import CatalogPage from './pages/manage-services/configuration/CatalogPage'
+import PlansPage from './pages/manage-services/configuration/PlansPage'
+import ComparisonPage from './pages/manage-services/configuration/ComparisonPage'
+import SlaPage from './pages/manage-services/configuration/SlaPage'
+import ChangeSlaPage from './pages/manage-services/configuration/ChangeSlaPage'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
@@ -48,29 +56,40 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route element={<Protected />}>
-              <Route path="/" element={<DashboardPage />} />
-              <Route path="/customers" element={<CustomersPage />} />
-              <Route path="/customers/:id" element={<CustomerDetailPage />} />
-              <Route path="/leads" element={<LeadsPage />} />
-              <Route path="/billing" element={<BillingPage />} />
-              <Route path="/services" element={<ServicesPage />} />
-              <Route path="/email" element={<EmailPage />} />
-              <Route path="/documents" element={<DocumentsPage />} />
-              <Route path="/diagrams" element={<DiagramsPage />} />
-              <Route path="/ai" element={<AiPage />} />
-              <Route path="/meetings" element={<MeetingsPage />} />
-              <Route path="/configuration" element={<AdminOnly><ConfigurationPage /></AdminOnly>} />
-              <Route path="/admin" element={<AdminOnly><AdminPage /></AdminOnly>} />
-            </Route>
-            <Route path="/public/meetings/:token" element={<PublicMeetingPage />} />
-            <Route path="/public/meetings/:token/:action" element={<PublicMeetingPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
+        <ToastProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route element={<Protected />}>
+                <Route path="/" element={<DashboardPage />} />
+                <Route path="/customers" element={<CustomersPage />} />
+                <Route path="/customers/:id" element={<CustomerDetailPage />} />
+                <Route path="/leads" element={<LeadsPage />} />
+                <Route path="/billing" element={<BillingPage />} />
+                <Route path="/services" element={<ServicesPage />} />
+                <Route path="/manage-services" element={<ManageServicesPage />}>
+                  <Route index element={<Navigate to="configuration/categories" replace />} />
+                  <Route path="configuration/categories" element={<CategoriesPage />} />
+                  <Route path="configuration/catalog" element={<CatalogPage />} />
+                  <Route path="configuration/plans" element={<PlansPage />} />
+                  <Route path="configuration/comparison" element={<ComparisonPage />} />
+                  <Route path="configuration/sla" element={<SlaPage />} />
+                  <Route path="configuration/change-sla" element={<ChangeSlaPage />} />
+                </Route>
+                <Route path="/email" element={<EmailPage />} />
+                <Route path="/documents" element={<DocumentsPage />} />
+                <Route path="/diagrams" element={<DiagramsPage />} />
+                <Route path="/ai" element={<AiPage />} />
+                <Route path="/meetings" element={<MeetingsPage />} />
+                <Route path="/configuration" element={<AdminOnly><ConfigurationPage /></AdminOnly>} />
+                <Route path="/admin" element={<AdminOnly><AdminPage /></AdminOnly>} />
+              </Route>
+              <Route path="/public/meetings/:token" element={<PublicMeetingPage />} />
+              <Route path="/public/meetings/:token/:action" element={<PublicMeetingPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </ToastProvider>
       </AuthProvider>
     </QueryClientProvider>
   )

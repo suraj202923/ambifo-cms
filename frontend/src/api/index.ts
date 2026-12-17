@@ -530,3 +530,5 @@ export const configApi = {
   // Restart
   restart: () => api<{ status: string; started_at: string }>('/api/config/restart', { method: 'POST', body: {} }),
 }
+
+export * from './manageServices'

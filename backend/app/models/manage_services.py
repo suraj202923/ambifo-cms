@@ -94,6 +94,10 @@ class ServicePlan(IDMixin, TimestampMixin, Base):
         back_populates="plan", cascade="all, delete-orphan"
     )
 
+    @property
+    def feature_count(self) -> int:
+        return len(self.features)
+
 
 class PlanServiceFeature(IDMixin, TimestampMixin, Base):
     __tablename__ = "plan_service_features"
@@ -173,3 +177,92 @@ class ServiceAuditLog(IDMixin, TimestampMixin, Base):
     changes_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     before_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     after_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class SlaProfile(IDMixin, TimestampMixin, Base):
+    __tablename__ = "sla_profiles"
+
+    code: Mapped[str] = mapped_column(String(80), unique=True, index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    scope: Mapped[str] = mapped_column(String(40), default="general_incident", nullable=False, index=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
+
+    rules: Mapped[list["SlaRule"]] = relationship(
+        back_populates="profile", cascade="all, delete-orphan"
+    )
+    change_rules: Mapped[list["ChangeSlaRule"]] = relationship(
+        back_populates="profile", cascade="all, delete-orphan"
+    )
+
+    @property
+    def is_active(self) -> bool:
+        return self.status == "active"
+
+    @property
+    def rules_count(self) -> int:
+        return len(self.rules) + len(self.change_rules)
+
+
+class SlaRule(IDMixin, TimestampMixin, Base):
+    __tablename__ = "sla_rules"
+    __table_args__ = (
+        UniqueConstraint("profile_id", "plan_id", "priority_code", name="uq_sla_profile_plan_priority"),
+    )
+
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("sla_profiles.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    plan_id: Mapped[int | None] = mapped_column(
+        ForeignKey("service_plans.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    priority_code: Mapped[str] = mapped_column(String(20), nullable=False)
+    priority_label: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    response_value: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    response_unit: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    resolution_value: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    resolution_unit: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    profile: Mapped["SlaProfile"] = relationship(back_populates="rules")
+    plan: Mapped["ServicePlan | None"] = relationship()
+
+    @property
+    def plan_name(self) -> str | None:
+        return self.plan.name if self.plan else None
+
+    @property
+    def display_response(self) -> str | None:
+        if self.response_value is None:
+            return None
+        return f"{self.response_value} {self.response_unit}" if self.response_unit else self.response_value
+
+    @property
+    def display_resolution(self) -> str | None:
+        if self.resolution_value is None:
+            return None
+        return f"{self.resolution_value} {self.resolution_unit}" if self.resolution_unit else self.resolution_value
+
+
+class ChangeSlaRule(IDMixin, TimestampMixin, Base):
+    __tablename__ = "change_sla_rules"
+    __table_args__ = (
+        UniqueConstraint("profile_id", "change_type", name="uq_change_sla_profile_type"),
+    )
+
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("sla_profiles.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    change_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    approval_body: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    resolution_value: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    resolution_unit: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    profile: Mapped["SlaProfile"] = relationship(back_populates="change_rules")
+
+    @property
+    def display_resolution(self) -> str | None:
+        if self.resolution_value is None:
+            return None
+        return f"{self.resolution_value} {self.resolution_unit}" if self.resolution_unit else self.resolution_value

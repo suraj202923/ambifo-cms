@@ -20,11 +20,13 @@ from .routers import (
     customers,
     dashboard,
     diagrams,
+    discovery,
     documents,
     email,
     gathering,
     imports,
     leads,
+    manage_services,
     meetings,
 )
 from .schemas.dashboard import DashboardOut  # noqa: F401  (register response models)
@@ -93,6 +95,10 @@ async def lifespan(app: FastAPI):
             if added_billing_columns:
                 backfill_billing_onboarding(db)
             seed_lookups(db)
+            from .services.manage_services_seed import seed_manage_services
+            seed_manage_services(db)
+            from .services.discovery_seed import seed_discovery_template
+            seed_discovery_template(db)
             from .routers.email import seed_default_templates
             seed_default_templates(db)
             from .security import ensure_default_admin
@@ -226,8 +232,10 @@ def create_app() -> FastAPI:
     app.include_router(admin.router)
     app.include_router(config.router)
     app.include_router(customers.router)
+    app.include_router(discovery.router)
     app.include_router(leads.router)
     app.include_router(billing.router)
+    app.include_router(manage_services.router)
     app.include_router(dashboard.router)
     app.include_router(imports.router)
     app.include_router(email.router)

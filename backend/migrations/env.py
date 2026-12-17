@@ -8,7 +8,18 @@ from sqlalchemy import engine_from_config, pool
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.database import Base
-from app.models import crm, documents, email, gathering, meetings, user  # noqa: F401
+from app.models import (  # noqa: F401
+    billing,
+    config_model,
+    crm,
+    discovery,
+    documents,
+    email,
+    gathering,
+    manage_services,
+    meetings,
+    user,
+)
 
 config = context.config
 if config.config_file_name is not None:
