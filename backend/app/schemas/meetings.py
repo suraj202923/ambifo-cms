@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr
 
+from .outlook import FreeBusySlotOut
+
 
 class InviteCreate(BaseModel):
     customer_id: int
@@ -11,6 +13,9 @@ class InviteCreate(BaseModel):
     agenda: str | None = None
     required_data: str | None = None
     scheduled_at: datetime | None = None
+    sync_outlook: bool = False
+    teams_meeting: bool = True
+    send_via_outlook: bool = True
 
 
 class InviteOut(BaseModel):
@@ -25,6 +30,9 @@ class InviteOut(BaseModel):
     agenda: str | None = None
     required_data: str | None = None
     scheduled_at: datetime | None = None
+    outlook_event_id: str | None = None
+    outlook_event_url: str | None = None
+    delivery: str = "engine"
     created_by: str | None = None
     created_at: datetime
 
@@ -37,6 +45,8 @@ class AvailabilityCreate(BaseModel):
     option_2_at: datetime
     option_3_at: datetime
     expires_days: int = 7
+    check_outlook: bool = False
+    send_via_outlook: bool = True
 
 
 class AvailabilityOut(BaseModel):
@@ -61,6 +71,8 @@ class AvailabilityOut(BaseModel):
     selected_at: datetime | None = None
     expires_at: datetime | None = None
     status: str
+    outlook_free_busy: list[FreeBusySlotOut] | None = None
+    delivery: str = "engine"
     created_by: str | None = None
     created_at: datetime
 

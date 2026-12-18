@@ -384,6 +384,33 @@ def update_meeting_availability_config(
     return get_meeting_availability_config(db)
 
 
+# --- Microsoft Outlook / Teams ---
+@router.get("/outlook")
+def get_outlook_config(
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_admin),
+):
+    from ..services.outlook import get_config
+
+    return get_config(db)
+
+
+@router.put("/outlook")
+def update_outlook_config(
+    payload: dict,
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_admin),
+):
+    data = dict(payload or {})
+    if "client_secret" in data and (data["client_secret"] is None or data["client_secret"] == ""):
+        data.pop("client_secret", None)
+    for key, value in data.items():
+        if value is None:
+            continue
+        set_setting(db, f"outlook.{key}", value)
+    return get_outlook_config(db)
+
+
 # --- DocuSign e-Signature ---
 @router.get("/docusign")
 def get_docusign_config(

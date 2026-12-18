@@ -19,6 +19,9 @@ class MeetingInvite(IDMixin, Base):
     agenda: Mapped[str | None] = mapped_column(Text, nullable=True)
     required_data: Mapped[str | None] = mapped_column(Text, nullable=True)
     scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    outlook_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    outlook_event_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    delivery: Mapped[str] = mapped_column(String(30), default="engine", nullable=False)
     created_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
@@ -45,5 +48,7 @@ class MeetingAvailabilityRequest(IDMixin, Base):
     selected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(40), default="sent", nullable=False)
+    outlook_free_busy_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    delivery: Mapped[str] = mapped_column(String(30), default="engine", nullable=False)
     created_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

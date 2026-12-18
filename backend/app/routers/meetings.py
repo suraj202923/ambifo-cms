@@ -1,3 +1,5 @@
+import html
+import json
 from datetime import timedelta
 from secrets import token_urlsafe
 
@@ -18,7 +20,10 @@ from ..schemas.meetings import (
     InviteCreate,
     InviteOut,
 )
+from ..schemas.outlook import FreeBusySlotOut
+from ..services import outlook as outlook_service
 from ..services.messaging import format_dt, now_utc, send_email_via_engine
+from ..services.settings import get_setting
 
 router = APIRouter(prefix="/api/meetings", tags=["meetings"])
 public_router = APIRouter(prefix="/api/public/meetings", tags=["public-meetings"])
@@ -29,6 +34,25 @@ def _customer_name(db: Session, customer_id: int) -> tuple[Customer, str]:
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
     return customer, customer.customer_name or customer.account_name or "customer"
+
+
+def _render(template: str, ctx: dict[str, object]) -> str:
+    rendered = template
+    for key, value in ctx.items():
+        rendered = rendered.replace("{{" + key + "}}", str(value))
+    return rendered
+
+
+def _duration_minutes(db: Session) -> int:
+    try:
+        return int(get_setting(db, "meeting.duration_min", "30"))
+    except (TypeError, ValueError):
+        return 30
+
+
+def _require_outlook(db: Session, user: User) -> None:
+    if not outlook_service.status(db, user).connected:
+        raise HTTPException(status_code=400, detail="Connect Outlook in your account first")
 
 
 # ------------------------------------------------------------- invites
@@ -49,17 +73,45 @@ def create_invite(
     body = body_template.replace("{{agenda_block}}", payload.agenda and f"Agenda:\n{payload.agenda}\n\n" or "")
     body = body.replace("{{required_data_block}}", payload.required_data and f"Please bring:\n{payload.required_data}\n\n" or "")
     ctx = {"customer_name": name, "meeting_link": payload.meeting_link}
+    meeting_link = payload.meeting_link
+    outlook_event_id = None
+    outlook_event_url = None
+    delivery = "engine"
 
-    send_email_via_engine(recipient, subject, body, ctx)
+    if payload.sync_outlook:
+        _require_outlook(db, current_user)
+        start_at = payload.scheduled_at or now_utc() + timedelta(hours=1)
+        end_at = start_at + timedelta(minutes=_duration_minutes(db))
+        rendered = _render(body, ctx).replace(payload.meeting_link, meeting_link)
+        event = outlook_service.create_event(
+            db,
+            current_user,
+            subject,
+            html.escape(rendered).replace("\n", "<br>"),
+            start_at,
+            end_at,
+            [recipient],
+            payload.teams_meeting,
+            _duration_minutes(db),
+        )
+        outlook_event_id = event["id"]
+        outlook_event_url = event["web_link"]
+        meeting_link = event["join_url"] or meeting_link
+        delivery = "outlook"
+    else:
+        send_email_via_engine(recipient, subject, body, ctx)
 
     invite = MeetingInvite(
         customer_id=payload.customer_id,
         recipient_email=recipient,
         subject=subject,
-        meeting_link=payload.meeting_link,
+        meeting_link=meeting_link,
         agenda=payload.agenda,
         required_data=payload.required_data,
         scheduled_at=payload.scheduled_at,
+        outlook_event_id=outlook_event_id,
+        outlook_event_url=outlook_event_url,
+        delivery=delivery,
         created_by=current_user.username,
         created_at=now_utc(),
     )
@@ -98,11 +150,13 @@ def get_invite(
 def delete_invite(
     invite_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     invite = db.get(MeetingInvite, invite_id)
     if not invite:
         raise HTTPException(status_code=404, detail="Invite not found")
+    if invite.outlook_event_id and outlook_service.status(db, current_user).connected:
+        outlook_service.delete_event(db, current_user, invite.outlook_event_id)
     db.delete(invite)
     db.commit()
 
@@ -148,7 +202,43 @@ def create_availability(
         "form_link": f"{base}/form",
         "expires_at": format_dt(expires_at),
     }
-    send_email_via_engine(recipient, subject, body, ctx, email_type="meeting-availability", customer_id=payload.customer_id)
+    free_busy: list[FreeBusySlotOut] = []
+    delivery = "engine"
+    if payload.check_outlook:
+        _require_outlook(db, current_user)
+        duration = _duration_minutes(db)
+        slots = []
+        for label, start_at in (
+            ("Option 1", payload.option_1_at),
+            ("Option 2", payload.option_2_at),
+            ("Option 3", payload.option_3_at),
+        ):
+            busy = outlook_service.get_free_busy(
+                db, current_user, [recipient], start_at, start_at + timedelta(minutes=duration)
+            )
+            slots.append(
+                FreeBusySlotOut(
+                    label=label,
+                    start_at=start_at,
+                    end_at=start_at + timedelta(minutes=duration),
+                    is_free=not busy,
+                    busy=busy,
+                )
+            )
+        free_busy = slots
+    if payload.send_via_outlook and outlook_service.status(db, current_user).connected:
+        outlook_service.send_mail(
+            db,
+            current_user,
+            recipient,
+            subject,
+            html.escape(_render(body, ctx)).replace("\n", "<br>"),
+        )
+        delivery = "outlook"
+    else:
+        send_email_via_engine(
+            recipient, subject, body, ctx, email_type="meeting-availability", customer_id=payload.customer_id
+        )
 
     req = MeetingAvailabilityRequest(
         token=token,
@@ -160,6 +250,8 @@ def create_availability(
         option_3_at=payload.option_3_at,
         expires_at=expires_at,
         status="sent",
+        outlook_free_busy_json=json.dumps([item.model_dump(mode="json") for item in free_busy]) if free_busy else None,
+        delivery=delivery,
         created_by=current_user.username,
         created_at=now_utc(),
     )
@@ -201,6 +293,13 @@ def _availability_out(db: Session, req: MeetingAvailabilityRequest) -> Availabil
     customer = db.get(Customer, req.customer_id)
     out = AvailabilityOut.model_validate(req)
     out.customer_name = customer.customer_name or customer.account_name if customer else None
+    if req.outlook_free_busy_json:
+        try:
+            out.outlook_free_busy = [
+                FreeBusySlotOut.model_validate(item) for item in json.loads(req.outlook_free_busy_json)
+            ]
+        except (ValueError, TypeError):
+            out.outlook_free_busy = None
     return out
 
 

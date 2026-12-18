@@ -28,6 +28,7 @@ from .routers import (
     leads,
     manage_services,
     meetings,
+    outlook,
     password_vault,
 )
 from .schemas.dashboard import DashboardOut  # noqa: F401  (register response models)
@@ -55,6 +56,11 @@ async def lifespan(app: FastAPI):
         ensure_column("password_vault_entries", "totp_secret_encrypted", "TEXT")
         ensure_column("password_vault_entries", "password_updated_at", "TIMESTAMP WITH TIME ZONE")
         ensure_column("password_vault_entries", "rotation_days", "INTEGER DEFAULT 90 NOT NULL")
+        ensure_column("meeting_invites", "outlook_event_id", "VARCHAR(255)")
+        ensure_column("meeting_invites", "outlook_event_url", "TEXT")
+        ensure_column("meeting_invites", "delivery", "VARCHAR(30) DEFAULT 'engine' NOT NULL")
+        ensure_column("meeting_availability_requests", "outlook_free_busy_json", "TEXT")
+        ensure_column("meeting_availability_requests", "delivery", "VARCHAR(30) DEFAULT 'engine' NOT NULL")
         ensure_column("customer_diagrams", "aws_calculator_link", "VARCHAR(500)")
         ensure_column("customers", "designation", "VARCHAR(120)")
         ensure_column("customers", "sr_no", "INTEGER")
@@ -251,6 +257,8 @@ def create_app() -> FastAPI:
     app.include_router(ai.router)
     app.include_router(meetings.router)
     app.include_router(meetings.public_router)
+    app.include_router(outlook.router)
+    app.include_router(outlook.public_router)
     app.include_router(password_vault.router)
     app.include_router(gathering.router)
     app.include_router(gathering.public_router)
