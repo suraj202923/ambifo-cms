@@ -56,6 +56,14 @@ DiagramUpdatePayload,
 MeetingAvailability,
   MeetingAvailabilityCreate,
   AvailabilityFormSubmit,
+  PasswordEntry,
+  PasswordEntryPayload,
+  PasswordVaultUser,
+  PasswordShare,
+  PasswordAudit,
+  PasswordVaultSummary,
+  PasswordVaultExport,
+  PasswordImportResult,
   EmailSettings,
   EmailSettingsUpdate,
   ConfigLookup,
@@ -473,6 +481,35 @@ export const publicMeetingApi = {
       method: 'POST',
       body: payload,
     }),
+}
+
+export const passwordApi = {
+  list: () => api<PasswordEntry[]>('/api/passwords'),
+  summary: () => api<PasswordVaultSummary>('/api/passwords/summary'),
+  users: () => api<PasswordVaultUser[]>('/api/passwords/users'),
+  audit: (entryId?: number) =>
+    api<PasswordAudit[]>(`/api/passwords/audit${entryId ? `?entry_id=${entryId}` : ''}`),
+  generate: (options: { length: number; upper: boolean; lower: boolean; digits: boolean; symbols: boolean }) =>
+    api<{ password: string }>(
+      `/api/passwords/generate?length=${options.length}&upper=${options.upper}&lower=${options.lower}&digits=${options.digits}&symbols=${options.symbols}`,
+    ),
+  generateTotpSecret: () => api<{ secret: string }>('/api/passwords/totp-secret'),
+  logCopy: (id: number) =>
+    api<void>(`/api/passwords/${id}/audit?action=copied`, { method: 'POST', body: {} }),
+  get: (id: number) => api<PasswordEntry>(`/api/passwords/${id}`),
+  reveal: (id: number) => api<{ password: string; totp_secret: string | null }>(`/api/passwords/${id}/reveal`, { method: 'POST', body: {} }),
+  totp: (id: number) => api<{ code: string; seconds_remaining: number }>(`/api/passwords/${id}/totp`),
+  shares: (id: number) => api<PasswordShare[]>(`/api/passwords/${id}/shares`),
+  updateShares: (id: number, shares: Array<{ user_id: number; permission: 'view' | 'edit' }>) =>
+    api<PasswordShare[]>(`/api/passwords/${id}/shares`, { method: 'PUT', body: { shares } }),
+  create: (payload: PasswordEntryPayload) =>
+    api<PasswordEntry>('/api/passwords', { method: 'POST', body: payload }),
+  update: (id: number, payload: PasswordEntryPayload) =>
+    api<PasswordEntry>(`/api/passwords/${id}`, { method: 'PUT', body: payload }),
+  remove: (id: number) => api<void>(`/api/passwords/${id}`, { method: 'DELETE' }),
+  export: () => api<PasswordVaultExport>('/api/passwords/export'),
+  import: (payload: PasswordVaultExport | { entries: unknown[] }) =>
+    api<PasswordImportResult>('/api/passwords/import', { method: 'POST', body: payload }),
 }
 
 export const configApi = {

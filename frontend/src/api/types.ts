@@ -485,6 +485,139 @@ extra_recipients?: string | null
   customer_note?: string | null
 }
 
+// ------------------------------------------------------------------ Password manager
+export type PasswordCategory = 'aws_account' | 'banking_account' | 'contact' | 'other'
+export type PasswordPermission = 'view' | 'edit'
+export type RotationStatus = 'ok' | 'due_soon' | 'overdue'
+
+export interface PasswordEntry {
+  id: number
+  owner_id: number
+  owner_username: string | null
+  created_by: string | null
+  updated_by: string | null
+  category: PasswordCategory
+  title: string
+  username: string | null
+  website: string | null
+  tag: string | null
+  notes: string | null
+  has_password: boolean
+  has_totp: boolean
+  password: string | null
+  rotation_days: number
+  password_updated_at: string | null
+  expires_at: string | null
+  days_until_expiry: number | null
+  rotation_status: RotationStatus
+  can_edit: boolean
+  is_owner: boolean
+  shared_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface PasswordEntryPayload {
+  category: PasswordCategory
+  title: string
+  username?: string | null
+  password?: string | null
+  website?: string | null
+  tag?: string | null
+  notes?: string | null
+  rotation_days?: number
+  totp_secret?: string | null
+  clear_totp?: boolean
+}
+
+export interface PasswordVaultUser {
+  id: number
+  username: string
+  email: string
+  full_name: string | null
+  is_admin: boolean
+}
+
+export interface PasswordShare {
+  user_id: number
+  username: string
+  email: string
+  full_name: string | null
+  permission: PasswordPermission
+  created_at: string
+}
+
+export interface PasswordAudit {
+  id: number
+  entry_id: number | null
+  entry_title: string
+  action: string
+  actor: string | null
+  target: string | null
+  detail: string | null
+  created_at: string
+}
+
+export interface PasswordVaultSummary {
+  total: number
+  by_category: Record<PasswordCategory, number>
+  due_soon: number
+  overdue: number
+  shared: number
+  totp_enabled: number
+}
+
+export interface PasswordVaultExport {
+  format: string
+  version: number
+  exported_at: string
+  entries: Array<{
+    category: PasswordCategory
+    title: string
+    username: string | null
+    password_encrypted: string
+    totp_secret_encrypted: string | null
+    website: string | null
+    tag: string | null
+    notes: string | null
+    rotation_days: number
+  }>
+}
+
+export interface PasswordImportResult {
+  imported: number
+  skipped: number
+}
+
+export const PASSWORD_CATEGORIES: PasswordCategory[] = [
+  'aws_account',
+  'banking_account',
+  'contact',
+  'other',
+]
+
+export const passwordCategoryLabels: Record<PasswordCategory, string> = {
+  aws_account: 'AWS Accounts',
+  banking_account: 'Banking Accounts',
+  contact: 'Contacts',
+  other: 'Other / General',
+}
+
+export const passwordAuditLabels: Record<string, string> = {
+  created: 'Created',
+  viewed: 'Viewed',
+  revealed: 'Revealed password',
+  copied: 'Copied secret',
+  updated: 'Updated',
+  deleted: 'Deleted',
+  shared: 'Shared',
+  unshared: 'Access revoked',
+  imported: 'Imported',
+  exported: 'Exported',
+  totp_used: 'Generated 2FA code',
+  rotated: 'Rotated password',
+}
+
 // ------------------------------------------------------------------ Billing & Services
 export type BillingStatus = 'onboarding' | 'active' | 'suspended' | 'archived'
 export type PaymentMethod = 'bank_transfer' | 'credit_card' | 'ach' | 'cheque' | 'portal'

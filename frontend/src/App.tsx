@@ -17,6 +17,7 @@ import DiagramsPage from './pages/DiagramsPage'
 import AiPage from './pages/AiPage'
 import AdminPage from './pages/AdminPage'
 import MeetingsPage from './pages/MeetingsPage'
+import PasswordManagerPage from './pages/PasswordManagerPage'
 import ConfigurationPage from './pages/ConfigurationPage'
 import PublicMeetingPage from './pages/PublicMeetingPage'
 import ManageServicesPage from './pages/manage-services/ManageServicesPage'
@@ -81,6 +82,7 @@ export default function App() {
                 <Route path="/diagrams" element={<DiagramsPage />} />
                 <Route path="/ai" element={<AiPage />} />
                 <Route path="/meetings" element={<MeetingsPage />} />
+                <Route path="/passwords" element={<PasswordManagerPage />} />
                 <Route path="/configuration" element={<AdminOnly><ConfigurationPage /></AdminOnly>} />
                 <Route path="/admin" element={<AdminOnly><AdminPage /></AdminOnly>} />
               </Route>

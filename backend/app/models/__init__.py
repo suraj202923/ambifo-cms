@@ -40,6 +40,11 @@ from .meetings import (  # noqa: F401, E402
     MeetingInvite,
     MeetingAvailabilityRequest,
 )
+from .password_vault import (  # noqa: F401, E402
+    PasswordVaultAudit,
+    PasswordVaultEntry,
+    PasswordVaultShare,
+)
 from .config_model import (  # noqa: F401, E402
     SystemSetting,
 )

@@ -7,6 +7,7 @@ import {
   FileText,
   LayoutDashboard,
   Mail,
+  KeyRound,
   Shapes,
   ShieldCheck,
   Target,
@@ -32,6 +33,7 @@ const NAV_SECTIONS = [
     items: [
       { to: '/email', label: 'Email', icon: Mail },
       { to: '/meetings', label: 'Meetings', icon: CalendarClock },
+      { to: '/passwords', label: 'Password Manager', icon: KeyRound },
     ],
   },
   {

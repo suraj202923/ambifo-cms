@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     secret_key: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 480
+    password_vault_key: str | None = None
     engine_url: str = "http://127.0.0.1:8081"
     default_admin_username: str = "admin"
     default_admin_password: str = "admin123"
