@@ -46,6 +46,7 @@ def _attach_source_logs(db: Session, leads: list[Lead]) -> list[LeadOut]:
 def list_leads(
     search: str | None = Query(default=None),
     lead_status: str | None = Query(default=None),
+    source: str | None = Query(default=None),
     limit: int = Query(default=200, le=1000),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
@@ -60,10 +61,13 @@ def list_leads(
                 Lead.email.ilike(like),
                 Lead.company.ilike(like),
                 Lead.phone.ilike(like),
+                Lead.source.ilike(like),
             )
         )
     if lead_status:
         q = q.filter(Lead.lead_status == lead_status)
+    if source:
+        q = q.filter(Lead.source.ilike(f"%{source}%"))
     q = q.order_by(Lead.created_at.desc()).limit(limit).offset(offset)
     return _attach_source_logs(db, q.all())
 
@@ -88,6 +92,7 @@ def create_lead(
 @router.get("/stats")
 def leads_stats(
     search: str | None = Query(default=None),
+    source: str | None = Query(default=None),
     db: Session = Depends(get_db),
     _user: User = Depends(get_current_user),
 ):
@@ -100,8 +105,11 @@ def leads_stats(
                 Lead.email.ilike(like),
                 Lead.company.ilike(like),
                 Lead.phone.ilike(like),
+                Lead.source.ilike(like),
             )
         )
+    if source:
+        q = q.filter(Lead.source.ilike(f"%{source}%"))
     total = q.count()
     grouped = dict(
         q.with_entities(Lead.lead_status, func.count()).group_by(Lead.lead_status).all()

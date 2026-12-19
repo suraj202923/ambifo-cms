@@ -115,6 +115,7 @@ export interface Lead {
   source_log_id: number | null
   source_log_subject: string | null
   source_log_sent_at: string | null
+  raw_payload: string | null
   created_at: string
   updated_at: string
 }

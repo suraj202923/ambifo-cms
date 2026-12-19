@@ -66,6 +66,7 @@ export default function App() {
                 <Route path="/customers" element={<CustomersPage />} />
                 <Route path="/customers/:id" element={<CustomerDetailPage />} />
                 <Route path="/leads" element={<LeadsPage />} />
+                <Route path="/website-leads" element={<LeadsPage sourceFilter="website" />} />
                 <Route path="/billing" element={<BillingPage />} />
                 <Route path="/services" element={<ServicesPage />} />
                 <Route path="/manage-services" element={<ManageServicesPage />}>

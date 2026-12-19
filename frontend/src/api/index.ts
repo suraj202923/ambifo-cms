@@ -77,7 +77,7 @@ MeetingAvailability,
   MeetingAvailabilityConfig,
   DocusignConfig,
 } from './types'
-import { api, getToken } from './client'
+import { api, apiBlob, getToken } from './client'
 
 export function billingProfileFromCustomer(
   customer: CustomerCreate,
@@ -181,9 +181,12 @@ export const leadApi = {
     return api<Lead[]>(`/api/leads${qs}`)
   },
   create: (payload: LeadCreate) => api<Lead>('/api/leads', { method: 'POST', body: payload }),
-  stats: (search?: string) => {
-    const qs = search && search.trim() ? `?search=${encodeURIComponent(search.trim())}` : ''
-    return api<LeadStats>(`/api/leads/stats${qs}`)
+  stats: (search?: string, source?: string) => {
+    const qs = new URLSearchParams()
+    if (search && search.trim()) qs.set('search', search.trim())
+    if (source && source.trim()) qs.set('source', source.trim())
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return api<LeadStats>(`/api/leads/stats${suffix}`)
   },
   get: (id: number) => api<Lead>(`/api/leads/${id}`),
   update: (id: number, payload: LeadUpdate) =>
@@ -191,6 +194,11 @@ export const leadApi = {
 remove: (id: number) => api<void>(`/api/leads/${id}`, { method: 'DELETE' }),
   convert: (id: number) =>
     api<Customer>(`/api/leads/${id}/convert`, { method: 'POST', body: {} }),
+}
+
+export const webLeadApi = {
+  resume: (filename: string) =>
+    apiBlob(`/api/web-leads/resumes/${encodeURIComponent(filename)}`),
 }
 
 export const billingApi = {

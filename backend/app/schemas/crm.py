@@ -200,6 +200,7 @@ class LeadOut(LeadBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    raw_payload: str | None = None
     is_active: bool
     last_emailed_at: datetime | None = None
     last_email_status: str | None = None

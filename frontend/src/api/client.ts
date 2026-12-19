@@ -24,20 +24,34 @@ export class ApiError extends Error {
 
 type Options = { method?: string; body?: unknown }
 
-export async function api<T>(
-  path: string,
-  { method = 'GET', body }: Options = {},
-): Promise<T> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  }
+function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {}
   const token = getToken()
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
   }
+  return headers
+}
+
+async function readApiError(resp: Response): Promise<ApiError> {
+  const data = await resp.json().catch(() => null)
+  const detail = data?.detail
+  const message =
+    typeof detail === 'string'
+      ? detail
+      : Array.isArray(detail)
+        ? detail.map((d: { msg: string }) => d.msg).join(', ')
+        : `Request failed (${resp.status})`
+  return new ApiError(resp.status, message)
+}
+
+export async function api<T>(
+  path: string,
+  { method = 'GET', body }: Options = {},
+): Promise<T> {
   const resp = await fetch(`${API_BASE}${path}`, {
     method,
-    headers,
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (resp.status === 204) {
@@ -46,16 +60,20 @@ export async function api<T>(
   if (resp.status === 401) {
     setToken(null)
   }
-  const data = await resp.json().catch(() => null)
   if (!resp.ok) {
-    const detail = data?.detail
-    const message =
-      typeof detail === 'string'
-        ? detail
-        : Array.isArray(detail)
-          ? detail.map((d: { msg: string }) => d.msg).join(', ')
-          : `Request failed (${resp.status})`
-    throw new ApiError(resp.status, message)
+    throw await readApiError(resp)
   }
+  const data = await resp.json().catch(() => null)
   return data as T
+}
+
+export async function apiBlob(path: string): Promise<Blob> {
+  const resp = await fetch(`${API_BASE}${path}`, { headers: authHeaders() })
+  if (resp.status === 401) {
+    setToken(null)
+  }
+  if (!resp.ok) {
+    throw await readApiError(resp)
+  }
+  return resp.blob()
 }

@@ -42,6 +42,38 @@ const STATUS_TONES: Record<string, Tone> = {
 const statusLabel = (s: string) => (s === 'converted' ? 'Opportunity' : s.charAt(0).toUpperCase() + s.slice(1))
 const statusTone = (s: string): Tone => STATUS_TONES[s] ?? 'neutral'
 
+type WebLeadSubmission = {
+  form: string
+  submitted_at: string
+  payload: Record<string, unknown>
+}
+
+function parseWebLeadPayload(raw: string | null | undefined): WebLeadSubmission[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    const submissions = parsed?.submissions
+    if (!Array.isArray(submissions)) return []
+    return submissions
+      .filter((item) => item && typeof item.payload === 'object' && item.payload !== null)
+      .reverse() as WebLeadSubmission[]
+  } catch {
+    return []
+  }
+}
+
+function displayWebValue(value: unknown): string {
+  if (value === null || value === undefined) return '—'
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  if (Array.isArray(value)) return value.map(displayWebValue).join(', ')
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+function webLabel(key: string): string {
+  return key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
 function useDebounced<T>(value: T, delay = 300): T {
   const [debounced, setDebounced] = useState(value)
   useEffect(() => {
@@ -107,7 +139,7 @@ function InfoRow({ icon, label, value }: { icon: ReactNode; label: string; value
   )
 }
 
-export default function LeadsPage() {
+export default function LeadsPage({ sourceFilter }: { sourceFilter?: string } = {}) {
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebounced(search)
@@ -125,18 +157,19 @@ export default function LeadsPage() {
   const [error, setError] = useState<string | null>(null)
 
   const { data: leads, isLoading, isError } = useQuery({
-    queryKey: ['leads', debouncedSearch, status, page],
+    queryKey: ['leads', sourceFilter ?? '', debouncedSearch, status, page],
     queryFn: () =>
       leadApi.list({
         search: debouncedSearch || undefined,
         lead_status: status || undefined,
+        source: sourceFilter || undefined,
         limit: PAGE_SIZE,
         offset: (page - 1) * PAGE_SIZE,
       }),
   })
   const { data: stats } = useQuery<LeadStats>({
-    queryKey: ['lead-stats', debouncedSearch],
-    queryFn: () => leadApi.stats(debouncedSearch || undefined),
+    queryKey: ['lead-stats', sourceFilter ?? '', debouncedSearch],
+    queryFn: () => leadApi.stats(debouncedSearch || undefined, sourceFilter || undefined),
   })
 
   const editingLead = drawer?.mode === 'edit' ? drawer.lead : null
@@ -148,7 +181,7 @@ export default function LeadsPage() {
       queryClient.invalidateQueries({ queryKey: ['leads'] })
       queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-      setForm(EMPTY_FORM)
+      setForm({ ...EMPTY_FORM, source: sourceFilter ?? '' })
       setFormError(null)
       setDrawer({ mode: 'view', lead: saved })
     },
@@ -202,7 +235,7 @@ export default function LeadsPage() {
   }
 
   function openCreate() {
-    setForm(EMPTY_FORM)
+    setForm({ ...EMPTY_FORM, source: sourceFilter ?? '' })
     setFormError(null)
     setDrawer({ mode: 'create' })
   }
@@ -307,8 +340,8 @@ export default function LeadsPage() {
   return (
     <div>
       <PageHead
-        title="Leads"
-        subtitle={`${total.toLocaleString()} leads across your funnel`}
+        title={sourceFilter ? 'Website Leads' : 'Leads'}
+        subtitle={`${total.toLocaleString()} ${sourceFilter ? 'website leads' : 'leads across your funnel'}`}
         actions={
           <Button icon={<Plus size={16} />} onClick={openCreate}>
             Add lead
@@ -643,6 +676,38 @@ export default function LeadsPage() {
                       {drawer.lead.notes || 'No notes yet.'}
                     </div>
                   </div>
+
+                  {parseWebLeadPayload(drawer.lead.raw_payload).length > 0 && (
+                    <div>
+                      <div className="mb-1.5 font-display text-[11px] font-bold tracking-wide text-slate-400 uppercase">
+                        Website form data
+                      </div>
+                      <div className="space-y-3">
+                        {parseWebLeadPayload(drawer.lead.raw_payload).map((submission, index) => (
+                          <div key={`${submission.submitted_at}-${index}`} className="rounded-xl border border-brand-teal/20 bg-brand-teal/[0.04] px-3 py-2.5">
+                            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                              <Badge tone="teal">{webLabel(submission.form)}</Badge>
+                              <span className="text-[11px] text-slate-400">
+                                {new Date(submission.submitted_at).toLocaleString()}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {Object.entries(submission.payload).map(([key, value]) => (
+                                <div key={key} className="min-w-0 rounded-lg border border-slate-200 bg-white/80 px-2.5 py-2">
+                                  <div className="text-[10px] font-bold tracking-wide text-slate-400 uppercase">
+                                    {webLabel(key)}
+                                  </div>
+                                  <div className="mt-0.5 break-words text-xs font-semibold text-navy-900">
+                                    {displayWebValue(value)}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {isConverted(drawer.lead) && drawer.lead.converted_customer_id != null && (
                     <div className="rounded-xl border border-green-200 bg-green-50 px-4 py-3">

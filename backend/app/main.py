@@ -2,15 +2,17 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
 from sqlalchemy import text
 
 from .config import settings
 from .database import Base, SessionLocal, engine, ensure_column
+from .rate_limit import limiter
 from .routers import (
     admin,
     ai,
@@ -30,10 +32,9 @@ from .routers import (
     meetings,
     outlook,
     password_vault,
+    web_leads,
 )
 from .schemas.dashboard import DashboardOut  # noqa: F401  (register response models)
-
-limiter = Limiter(key_func=get_remote_address)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -229,6 +230,16 @@ def create_app() -> FastAPI:
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+    async def validation_exception_handler(request, exc: RequestValidationError):
+        status_code = 400 if request.url.path.startswith("/api/public/web-leads") else 422
+        errors = [
+            {key: value for key, value in error.items() if key != "input"}
+            for error in exc.errors()
+        ]
+        return JSONResponse(status_code=status_code, content={"detail": errors})
+
+    app.add_exception_handler(RequestValidationError, validation_exception_handler)
+
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
@@ -246,6 +257,8 @@ def create_app() -> FastAPI:
     app.include_router(customers.router)
     app.include_router(discovery.router)
     app.include_router(leads.router)
+    app.include_router(web_leads.public_router)
+    app.include_router(web_leads.router)
     app.include_router(billing.router)
     app.include_router(manage_services.router)
     app.include_router(dashboard.router)

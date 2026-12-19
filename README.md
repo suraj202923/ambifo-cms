@@ -119,7 +119,9 @@ FastAPI docs at <http://127.0.0.1:8000/docs> once running. Highlight endpoints (
 | Auth | `POST /api/auth/login`, `GET /api/auth/me` |
 | Admin | `GET/POST /api/admin/users`, `PUT/DELETE /api/admin/users/{id}`, `POST /api/admin/users/reset-all-passwords` |
 | Customers | `GET/POST /api/customers`, `GET/PUT/DELETE /api/customers/{id}`, `PUT /api/customers/bulk/update`, `GET/POST /api/customers/{id}/history`, `GET/PUT /api/customers/{id}/financials`, `GET /api/lookups` |
-| Leads | `GET/POST /api/leads`, `PUT/DELETE /api/leads/{id}`, `POST /api/leads/{id}/convert` |
+| Leads | `GET/POST /api/leads` (optional `source` filter for Website Leads), `PUT/DELETE /api/leads/{id}`, `GET /api/leads/stats` (optional `source`), `POST /api/leads/{id}/convert` |
+| Website leads (public) | `POST /api/public/web-leads/contact`, `POST /api/public/web-leads/newsletter`, `POST /api/public/web-leads/career` (multipart, optional resume) |
+| Website leads (authenticated) | `GET /api/web-leads/resumes/{filename}` |
 | Dashboard | `GET /api/dashboard` |
 | Email | `GET/POST /api/email/templates`, `PUT/DELETE /api/email/templates/{id}`, `POST /api/email/render`, `POST /api/email/send`, `GET /api/email/logs`, `GET /api/email/logs/{log_id}`, `POST /api/email/bulk` (all customers/leads, by status/segment, manual list), `POST /api/email/bulk/retry-failed` |
 | Import | `POST /api/import/csv-analyze`, `POST /api/import/customers`, `POST /api/import/leads` |
@@ -130,6 +132,28 @@ FastAPI docs at <http://127.0.0.1:8000/docs> once running. Highlight endpoints (
 | Meetings | `GET/POST /api/meetings/invites`, `GET/DELETE /api/meetings/invites/{id}`, `GET/POST /api/meetings/availability`, `GET /api/meetings/availability/{id}`, public one-click select / custom-slot form endpoints |
 | Outlook | `GET /api/outlook/status`, `GET /api/outlook/auth/url`, `GET /api/outlook/callback`, `POST /api/outlook/disconnect`, `POST /api/outlook/free-busy`, `POST /api/outlook/suggest`, `GET/PUT /api/config/outlook` |
 | Health | `GET /health`, `GET /engine/health`, `GET http://127.0.0.1:8081/health` |
+
+## Website form APIs
+
+Public website forms can submit leads without a CMS login. Add the website origin to `CORS_ORIGINS` so browser calls are allowed. Each endpoint returns `201` when a new lead is created and `200` when an existing lead is updated.
+
+- `POST /api/public/web-leads/contact` — JSON: `name`, `email`, `message` required; `phone`, `company`, `city`, `subject` optional.
+- `POST /api/public/web-leads/newsletter` — JSON: `email` required; `name`, `interests`, `consent` optional.
+- `POST /api/public/web-leads/career` — `multipart/form-data`: `full_name`, `email` required; `phone`, `city`, `position`, `department`, `experience_years`, `current_company`, `linkedin_url`, `portfolio_url`, `cover_letter`, `message`, `consent`, `resume` optional. Resume accepts PDF/DOC/DOCX up to 5 MB.
+
+Successful response:
+```json
+{
+  "ok": true,
+  "message": "Contact request received",
+  "lead_id": 123,
+  "created": true,
+  "source": "website",
+  "form": "contact"
+}
+```
+
+All submitted fields are stored on the lead and shown in **Website Leads → View → Website form data**. Full field tables and payload examples are in `website-plan.md`.
 
 ## Verification
 
