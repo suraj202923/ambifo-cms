@@ -39,6 +39,8 @@ import type {
   EmailTestTemplatePayload,
   EmailTestResult,
   Sow,
+  OutlookStatus,
+  OutlookConfig,
   SowSectionIn,
   CustomerDocument,
   DocumentType,
@@ -456,6 +458,17 @@ export const aiApi = {
     api<AiResult>('/api/ai/generate', { method: 'POST', body: payload }),
 }
 
+export const outlookApi = {
+  status: () => api<OutlookStatus>('/api/outlook/status'),
+  authUrl: () => api<{ url: string }>('/api/outlook/auth/url'),
+  disconnect: () => api<void>('/api/outlook/disconnect', { method: 'POST' }),
+  suggest: (payload: { attendees: string[]; duration_min: number; count: number }) =>
+    api<{ slots: { label: string; start_at: string; end_at: string; is_free: boolean }[]; configured: boolean }>(
+      '/api/outlook/suggest',
+      { method: 'POST', body: payload },
+    ),
+}
+
 export const meetingApi = {
   invites: () => api<MeetingInvite[]>('/api/meetings/invites'),
   createInvite: (payload: MeetingInviteCreate) =>
@@ -559,6 +572,11 @@ export const configApi = {
   meetingAvailability: () => api<MeetingAvailabilityConfig>('/api/config/meeting-availability'),
   updateMeetingAvailability: (payload: Partial<MeetingAvailabilityConfig>) =>
     api<MeetingAvailabilityConfig>('/api/config/meeting-availability', { method: 'PUT', body: payload }),
+
+  // Outlook / Teams
+  outlook: () => api<OutlookConfig>('/api/config/outlook'),
+  updateOutlook: (payload: Partial<OutlookConfig> & { client_secret?: string }) =>
+    api<OutlookConfig>('/api/config/outlook', { method: 'PUT', body: payload }),
 
   // DocuSign
   docusign: () => api<DocusignConfig>('/api/config/docusign'),

@@ -419,6 +419,31 @@ export interface AiResult {
 }
 
 // ------------------------------------------------------------------ Meetings
+export interface OutlookStatus {
+  connected: boolean
+  email: string | null
+  display_name: string | null
+  expires_at: string | null
+  scopes: string | null
+  configured: boolean
+}
+
+export interface OutlookConfig {
+  tenant_id: string
+  client_id: string
+  redirect_uri: string
+  enabled: boolean
+  client_secret_set: boolean
+}
+
+export interface FreeBusySlotOut {
+  label: string
+  start_at: string
+  end_at: string
+  is_free: boolean
+  busy: string[]
+}
+
 export interface MeetingInvite {
   id: number
   customer_id: number
@@ -429,6 +454,9 @@ export interface MeetingInvite {
   agenda: string | null
   required_data: string | null
   scheduled_at: string | null
+  outlook_event_id: string | null
+  outlook_event_url: string | null
+  delivery: string
   created_by: string | null
   created_at: string
 }
@@ -441,6 +469,9 @@ export interface MeetingInviteCreate {
   agenda?: string | null
   required_data?: string | null
   scheduled_at?: string | null
+  sync_outlook?: boolean
+  teams_meeting?: boolean
+  send_via_outlook?: boolean
 }
 
 export interface MeetingAvailability {
@@ -463,6 +494,8 @@ export interface MeetingAvailability {
   selected_at: string | null
   expires_at: string | null
   status: string
+  outlook_free_busy: FreeBusySlotOut[] | null
+  delivery: string
   created_by: string | null
   created_at: string
 }
@@ -475,6 +508,8 @@ export interface MeetingAvailabilityCreate {
   option_2_at: string
   option_3_at: string
   expires_days?: number
+  check_outlook?: boolean
+  send_via_outlook?: boolean
 }
 
 export interface AvailabilityFormSubmit {

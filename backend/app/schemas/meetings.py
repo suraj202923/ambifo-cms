@@ -9,7 +9,7 @@ class InviteCreate(BaseModel):
     customer_id: int
     recipient_email: EmailStr | None = None
     subject: str | None = None
-    meeting_link: str
+    meeting_link: str = ""
     agenda: str | None = None
     required_data: str | None = None
     scheduled_at: datetime | None = None

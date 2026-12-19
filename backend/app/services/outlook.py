@@ -50,6 +50,8 @@ def _token_url(db: Session) -> str:
 
 def build_auth_url(db: Session, state: str, verifier: str) -> str:
     config = get_config(db)
+    if not config["client_id"] or not config["tenant_id"] or not config["redirect_uri"]:
+        raise HTTPException(status_code=400, detail="Outlook integration is not fully configured")
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
     query = urllib.parse.urlencode(
         {
@@ -61,9 +63,10 @@ def build_auth_url(db: Session, state: str, verifier: str) -> str:
             "state": state,
             "code_challenge": challenge,
             "code_challenge_method": "S256",
+            "prompt": "select_account",
         }
     )
-    tenant = get_setting(db, "outlook.tenant_id", "")
+    tenant = config["tenant_id"]
     return f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize?{query}"
 
 
@@ -211,12 +214,13 @@ def create_event(
         "responseRequested": True,
     }
     if teams_meeting:
+        payload["isOnlineMeeting"] = True
         payload["onlineMeetingProvider"] = "teamsForBusiness"
     event = graph_request("POST", "/me/events", token, payload) or {}
     join_url = (
-        event.get("onlineMeetingUrl")
+        (event.get("onlineMeeting") or {}).get("joinUrl")
+        or event.get("onlineMeetingUrl")
         or event.get("joinUrl")
-        or (event.get("onlineMeeting") or {}).get("joinUrl")
     )
     return {
         "id": event.get("id"),

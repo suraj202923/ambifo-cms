@@ -14,6 +14,7 @@ from ..schemas.outlook import (
     FreeBusySlotOut,
     OutlookAuthUrl,
     OutlookStatus,
+    SuggestRequest,
     SuggestResult,
     SuggestedSlot,
 )
@@ -63,19 +64,27 @@ def oauth_callback(
     db: Session = Depends(get_db),
 ):
     from fastapi.responses import RedirectResponse
+    from ..config import settings
 
-    frontend = "http://localhost:5173/meetings"
+    frontend = f"{settings.frontend_url.rstrip('/')}/meetings"
     if error or not code or not state:
         return RedirectResponse(f"{frontend}?outlook=error")
     record = db.query(OutlookOAuthState).filter(OutlookOAuthState.state == state).first()
     if not record or record.expires_at < datetime.now(timezone.utc):
+        if record:
+            db.delete(record)
+            db.commit()
         return RedirectResponse(f"{frontend}?outlook=expired")
     user = db.get(User, record.user_id)
     if not user:
+        db.delete(record)
+        db.commit()
         return RedirectResponse(f"{frontend}?outlook=error")
     try:
         outlook_service.exchange_code(db, user, record, code)
     except HTTPException:
+        db.delete(record)
+        db.commit()
         return RedirectResponse(f"{frontend}?outlook=error")
     db.delete(record)
     db.commit()

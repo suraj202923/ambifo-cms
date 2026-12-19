@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import {
   Building2,
   CalendarCheck,
@@ -9,14 +10,17 @@ import {
   Clock3,
   Copy,
   ExternalLink,
+  Link2,
   ListTodo,
   Mail,
   MessageSquare,
+  Plug,
   Plus,
+  Unplug,
   Users,
   X,
 } from 'lucide-react'
-import { customerApi, meetingApi } from '../api'
+import { customerApi, meetingApi, outlookApi } from '../api'
 import type { MeetingAvailability, MeetingInvite } from '../api/types'
 import { Badge, Button, EmptyState, Field, inputCls, Panel, PanelTitle, selectCls, Spinner } from '../components/ui'
 
@@ -72,15 +76,39 @@ async function copy(text: string) {
 
 export default function MeetingsPage() {
   const [tab, setTab] = useState<'invites' | 'availability'>('invites')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const qc = useQueryClient()
 
   const invites = useQuery({ queryKey: ['meeting-invites'], queryFn: () => meetingApi.invites() })
   const availability = useQuery({ queryKey: ['meeting-availability'], queryFn: () => meetingApi.availabilityList() })
+  const outlook = useQuery({ queryKey: ['outlook-status'], queryFn: outlookApi.status })
+
+  const connectOutlook = useMutation({
+    mutationFn: () => outlookApi.authUrl(),
+    onSuccess: (data) => { window.location.href = data.url },
+  })
+  const disconnectOutlook = useMutation({
+    mutationFn: () => outlookApi.disconnect(),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['outlook-status'] }) },
+  })
+
+  useEffect(() => {
+    const result = searchParams.get('outlook')
+    if (!result) return
+    if (result === 'connected') window.alert('Outlook connected.')
+    else if (result === 'expired') window.alert('Outlook sign-in expired. Try again.')
+    else if (result === 'error') window.alert('Outlook sign-in failed.')
+    searchParams.delete('outlook')
+    setSearchParams(searchParams, { replace: true })
+    void qc.invalidateQueries({ queryKey: ['outlook-status'] })
+  }, [searchParams, setSearchParams, qc])
 
   const invitesCount = invites.data?.length ?? 0
   const avail = availability.data ?? []
   const responded = avail.filter((a) => a.status === 'selected' || a.status === 'submitted-form').length
   const pending = avail.filter((a) => a.status === 'sent' && (!a.expires_at || new Date(a.expires_at) > new Date())).length
   const responseRate = avail.length ? Math.round((responded / avail.length) * 100) : 0
+  const outlookConnected = !!outlook.data?.connected
 
   const TABS = [
     { key: 'invites', label: 'Invites', icon: Mail, count: invitesCount },
@@ -133,29 +161,39 @@ export default function MeetingsPage() {
       </section>
 
       {/* ── Tabs ─────────────────────────────────────────────── */}
+      <div className="scroll-fade flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className={`grid h-9 w-9 place-items-center rounded-xl ${outlookConnected ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'}`}>
+            {outlookConnected ? <Link2 size={16} /> : <Plug size={16} />}
+          </div>
+          <div>
+            <div className="font-display text-sm font-bold text-navy-900">Outlook / Teams</div>
+            <div className="text-xs text-slate-500">
+              {outlook.isLoading ? 'Checking connection...' : outlookConnected ? `Connected as ${outlook.data?.email ?? outlook.data?.display_name ?? 'Microsoft account'}` : outlook.data?.configured ? 'Not connected. Connect to create Teams meetings and check availability.' : 'Not configured. Ask an admin to configure Outlook in Settings.'}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {outlookConnected ? (
+            <Button variant="outline" icon={<Unplug size={14} />} disabled={disconnectOutlook.isPending} onClick={() => disconnectOutlook.mutate()}>{disconnectOutlook.isPending ? 'Disconnecting...' : 'Disconnect'}</Button>
+          ) : (
+            <Button icon={<Plug size={14} />} disabled={!outlook.data?.configured || connectOutlook.isPending} onClick={() => connectOutlook.mutate()}>{connectOutlook.isPending ? 'Redirecting...' : 'Connect Outlook'}</Button>
+          )}
+        </div>
+      </div>
+
+      {/* Tabs */}
       <div className="scroll-fade flex w-fit gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm">
         {TABS.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => setTab(t.key)}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 font-display text-sm font-bold transition-all duration-300 ${
-              tab === t.key ? 'bg-navy-900 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100'
-            }`}
-          >
+          <button key={t.key} onClick={() => setTab(t.key)} className={`flex items-center gap-2 rounded-xl px-4 py-2 font-display text-sm font-bold transition-all duration-300 ${tab === t.key ? 'bg-navy-900 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100'}`}>
             <t.icon size={15} /> {t.label}
-            <span
-              className={`grid min-w-5 place-items-center rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                tab === t.key ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              {t.count}
-            </span>
+            <span className={`grid min-w-5 place-items-center rounded-full px-1.5 py-0.5 text-[10px] font-bold ${tab === t.key ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}`}>{t.count}</span>
           </button>
         ))}
       </div>
 
       <div key={tab} className="animate-fade-in">
-        {tab === 'invites' ? <InvitesTab invites={invites} /> : <AvailabilityTab list={availability} />}
+        {tab === 'invites' ? <InvitesTab invites={invites} outlookConnected={outlookConnected} /> : <AvailabilityTab list={availability} outlookConnected={outlookConnected} />}
       </div>
     </div>
   )
@@ -176,7 +214,7 @@ export function CustomersSelect({ value, onChange }: { value: string; onChange: 
 }
 
 // ------------------------------------------------------------------ invites
-function InvitesTab({ invites }: { invites: { data?: MeetingInvite[]; isLoading: boolean } }) {
+function InvitesTab({ invites, outlookConnected }: { invites: { data?: MeetingInvite[]; isLoading: boolean }; outlookConnected: boolean }) {
   const queryClient = useQueryClient()
   const [showForm, setShowForm] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -189,6 +227,9 @@ function InvitesTab({ invites }: { invites: { data?: MeetingInvite[]; isLoading:
     agenda: '',
     required_data: '',
     scheduled_at: '',
+    sync_outlook: false,
+    teams_meeting: true,
+    send_via_outlook: true,
   })
 
   const create = useMutation({
@@ -201,13 +242,16 @@ function InvitesTab({ invites }: { invites: { data?: MeetingInvite[]; isLoading:
         agenda: form.agenda || null,
         required_data: form.required_data || null,
         scheduled_at: form.scheduled_at ? new Date(form.scheduled_at).toISOString() : null,
+        sync_outlook: form.sync_outlook,
+        teams_meeting: form.teams_meeting,
+        send_via_outlook: form.send_via_outlook,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['meeting-invites'] })
       queryClient.invalidateQueries({ queryKey: ['email-logs'] })
       setShowForm(false)
       setError(null)
-      setForm({ customer_id: '', recipient_email: '', subject: '', meeting_link: '', agenda: '', required_data: '', scheduled_at: '' })
+      setForm({ customer_id: '', recipient_email: '', subject: '', meeting_link: '', agenda: '', required_data: '', scheduled_at: '', sync_outlook: false, teams_meeting: true, send_via_outlook: true })
     },
     onError: (e) => setError(e instanceof Error ? e.message : 'Create failed'),
   })
@@ -249,7 +293,7 @@ function InvitesTab({ invites }: { invites: { data?: MeetingInvite[]; isLoading:
             <Field label="Meeting link">
               <input
                 className={inputCls}
-                placeholder="https://teams.google.com/…"
+                placeholder={form.sync_outlook ? 'Generated by Teams' : 'https://teams.microsoft.com/...'}
                 value={form.meeting_link}
                 onChange={(e) => setForm({ ...form, meeting_link: e.target.value })}
               />
@@ -295,11 +339,17 @@ function InvitesTab({ invites }: { invites: { data?: MeetingInvite[]; isLoading:
                 onChange={(e) => setForm({ ...form, required_data: e.target.value })}
               />
             </Field>
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <label className="flex items-center gap-2 text-sm font-medium text-navy-700"><input type="checkbox" className="h-4 w-4 accent-brand-teal" checked={form.sync_outlook} disabled={!outlookConnected} onChange={(e) => setForm({ ...form, sync_outlook: e.target.checked })} /> Create Outlook event</label>
+              <label className="flex items-center gap-2 text-sm font-medium text-navy-700"><input type="checkbox" className="h-4 w-4 accent-brand-teal" checked={form.teams_meeting} disabled={!form.sync_outlook} onChange={(e) => setForm({ ...form, teams_meeting: e.target.checked })} /> Add Teams meeting link</label>
+              <label className="flex items-center gap-2 text-sm font-medium text-navy-700"><input type="checkbox" className="h-4 w-4 accent-brand-teal" checked={form.send_via_outlook} onChange={(e) => setForm({ ...form, send_via_outlook: e.target.checked })} /> Send via Outlook when connected</label>
+              {!outlookConnected && <p className="text-xs text-slate-400">Connect Outlook above to use calendar or Outlook delivery.</p>}
+            </div>
             {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
             <Button
               className="w-full"
               icon={<Plus size={16} />}
-              disabled={!form.customer_id || !form.meeting_link || create.isPending}
+              disabled={!form.customer_id || (!form.meeting_link && !form.sync_outlook) || create.isPending}
               onClick={() => create.mutate()}
             >
               Create & send invite
@@ -439,12 +489,12 @@ function InvitesTab({ invites }: { invites: { data?: MeetingInvite[]; isLoading:
 }
 
 // ------------------------------------------------------------------ availability
-function AvailabilityTab({ list }: { list: { data?: MeetingAvailability[]; isLoading: boolean } }) {
+function AvailabilityTab({ list, outlookConnected }: { list: { data?: MeetingAvailability[]; isLoading: boolean }; outlookConnected: boolean }) {
   const queryClient = useQueryClient()
   const [showForm, setShowForm] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [filter, setFilter] = useState<'all' | 'pending' | 'responded' | 'expired'>('all')
-  const [form, setForm] = useState({ customer_id: '', option_1_at: '', option_2_at: '', option_3_at: '', recipient_email: '', expires_days: '7' })
+  const [form, setForm] = useState({ customer_id: '', option_1_at: '', option_2_at: '', option_3_at: '', recipient_email: '', expires_days: '7', check_outlook: false, send_via_outlook: true })
 
   const create = useMutation({
     mutationFn: () =>
@@ -455,12 +505,15 @@ function AvailabilityTab({ list }: { list: { data?: MeetingAvailability[]; isLoa
         option_3_at: toISO(form.option_3_at),
         recipient_email: form.recipient_email || null,
         expires_days: Number(form.expires_days) || 7,
+        check_outlook: form.check_outlook,
+        send_via_outlook: form.send_via_outlook,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['meeting-availability'] })
       queryClient.invalidateQueries({ queryKey: ['email-logs'] })
       setShowForm(false)
       setError(null)
+      setForm({ customer_id: '', option_1_at: '', option_2_at: '', option_3_at: '', recipient_email: '', expires_days: '7', check_outlook: false, send_via_outlook: true })
     },
     onError: (e) => setError(e instanceof Error ? e.message : 'Create failed'),
   })
@@ -525,6 +578,11 @@ function AvailabilityTab({ list }: { list: { data?: MeetingAvailability[]; isLoa
                 onChange={(e) => setForm({ ...form, expires_days: e.target.value })}
               />
             </Field>
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <label className="flex items-center gap-2 text-sm font-medium text-navy-700"><input type="checkbox" className="h-4 w-4 accent-brand-teal" checked={form.check_outlook} disabled={!outlookConnected} onChange={(e) => setForm({ ...form, check_outlook: e.target.checked })} /> Check Outlook availability</label>
+              <label className="flex items-center gap-2 text-sm font-medium text-navy-700"><input type="checkbox" className="h-4 w-4 accent-brand-teal" checked={form.send_via_outlook} onChange={(e) => setForm({ ...form, send_via_outlook: e.target.checked })} /> Send via Outlook when connected</label>
+              {!outlookConnected && <p className="text-xs text-slate-400">Connect Outlook above to check availability or use Outlook delivery.</p>}
+            </div>
             {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
             <Button
               className="w-full"

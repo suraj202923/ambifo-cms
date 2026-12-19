@@ -21,19 +21,20 @@ import {
   PenLine,
   Plus,
 } from 'lucide-react'
-import { adminApi, configApi, emailApi } from '../api'
+import { adminApi, configApi, emailApi, outlookApi } from '../api'
 import type { ConfigLookup, SegmentConfig } from '../api/types'
 import { Badge, Button, EmptyState, Field, inputCls, PageHead, Panel, selectCls, Spinner } from '../components/ui'
 import { EmailMacroPalette } from '../components/EmailMacroPalette'
 
 type CategoryKey =
-  | 'smtp' | 'teams' | 'storage' | 'meeting' | 'appurl' | 'ai'
+  | 'smtp' | 'teams' | 'outlook' | 'storage' | 'meeting' | 'appurl' | 'ai'
   | 'doctemplate' | 'emailtemplates' | 'status' | 'segment'
   | 'cloud' | 'tags' | 'users' | 'docusign' | 'restart'
 
 const CATEGORIES: { key: CategoryKey; label: string; icon: typeof Settings }[] = [
   { key: 'smtp', label: 'SMTP Configuration', icon: Mail },
   { key: 'teams', label: 'Teams Configuration', icon: Bell },
+  { key: 'outlook', label: 'Outlook / Teams', icon: CalendarClock },
   { key: 'storage', label: 'Document Media Storage', icon: FolderOpen },
   { key: 'meeting', label: 'Meeting Availability', icon: CalendarClock },
   { key: 'appurl', label: 'Application URL', icon: Box },
@@ -85,6 +86,7 @@ export default function ConfigurationPage() {
         <div className="scroll-fade flex-1 min-w-0" key={active}>
           {active === 'smtp' && <SmtpConfig />}
           {active === 'teams' && <TeamsConfig />}
+          {active === 'outlook' && <OutlookConfig />}
           {active === 'storage' && <StorageConfig />}
           {active === 'meeting' && <MeetingConfig />}
           {active === 'appurl' && <AppUrlConfig />}
@@ -217,6 +219,42 @@ function TeamsConfig() {
         </select>
       </Field>
       <div className="mt-5"><Button icon={<Save size={15} />} disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save Teams config'}</Button></div>
+    </ConfigPanel>
+  )
+}
+
+// ------------------------------------------------------------------ Outlook
+function OutlookConfig() {
+  const qc = useQueryClient()
+  const query = useSettingQuery(['config-outlook'], configApi.outlook)
+  const status = useQuery({ queryKey: ['outlook-status'], queryFn: outlookApi.status })
+  const [form, setForm] = useState<Record<string, any>>({})
+  const save = useMutation({
+    mutationFn: () => configApi.updateOutlook({
+      tenant_id: (form.tenant_id ?? query.data?.tenant_id ?? '') as string,
+      client_id: (form.client_id ?? query.data?.client_id ?? '') as string,
+      redirect_uri: (form.redirect_uri ?? query.data?.redirect_uri ?? '') as string,
+      enabled: form.enabled ?? query.data?.enabled ?? false,
+      client_secret: form.client_secret as string | undefined,
+    }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['config-outlook'] }); setForm({}) },
+  })
+  const f = (k: string) => (k in form ? form[k] : query.data ? (query.data as any)[k] : '')
+  const set = (k: string, v: any) => setForm((p) => ({ ...p, [k]: v }))
+  return (
+    <ConfigPanel title="Outlook / Teams">
+      <p className="mb-4 text-sm text-slate-500">Register an Azure app with Microsoft Graph Calendars.ReadWrite and Mail.Send permissions, then paste its details here.</p>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="Tenant ID"><input className={inputCls} value={f('tenant_id')} onChange={(e) => set('tenant_id', e.target.value)} placeholder="common or your tenant GUID" /></Field>
+        <Field label="Client (application) ID"><input className={inputCls} value={f('client_id')} onChange={(e) => set('client_id', e.target.value)} /></Field>
+        <Field label="Redirect URI"><input className={inputCls} value={f('redirect_uri')} onChange={(e) => set('redirect_uri', e.target.value)} placeholder="http://localhost:8000/api/outlook/callback" /></Field>
+        <Field label="Client secret"><input type="password" className={inputCls} value={f('client_secret')} onChange={(e) => set('client_secret', e.target.value)} placeholder={query.data?.client_secret_set ? '(already set)' : ''} /></Field>
+        <Field label="Enabled"><select className={selectCls} value={String(!!f('enabled'))} onChange={(e) => set('enabled', e.target.value === 'true')}><option value="true">Enabled</option><option value="false">Disabled</option></select></Field>
+      </div>
+      <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3 text-xs text-slate-500">
+        Status: {status.isLoading ? 'checking...' : status.data?.connected ? `Connected as ${status.data.email ?? status.data.display_name}` : status.data?.configured ? 'configured, not connected' : 'not configured'}
+      </div>
+      <div className="mt-5"><Button icon={<Save size={15} />} disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving...' : 'Save Outlook config'}</Button></div>
     </ConfigPanel>
   )
 }

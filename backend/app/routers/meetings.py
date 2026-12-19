@@ -98,6 +98,16 @@ def create_invite(
         outlook_event_url = event["web_link"]
         meeting_link = event["join_url"] or meeting_link
         delivery = "outlook"
+    elif payload.send_via_outlook and outlook_service.status(db, current_user).connected:
+        rendered = _render(body, ctx)
+        outlook_service.send_mail(
+            db,
+            current_user,
+            recipient,
+            subject,
+            html.escape(rendered).replace("\n", "<br>"),
+        )
+        delivery = "outlook"
     else:
         send_email_via_engine(recipient, subject, body, ctx)
 
