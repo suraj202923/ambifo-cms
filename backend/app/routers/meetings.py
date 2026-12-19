@@ -72,7 +72,7 @@ def create_invite(
     )
     body = body_template.replace("{{agenda_block}}", payload.agenda and f"Agenda:\n{payload.agenda}\n\n" or "")
     body = body.replace("{{required_data_block}}", payload.required_data and f"Please bring:\n{payload.required_data}\n\n" or "")
-    ctx = {"customer_name": name, "meeting_link": payload.meeting_link}
+    ctx: dict[str, object] = {"customer_name": name, "meeting_link": payload.meeting_link}
     meeting_link = payload.meeting_link
     outlook_event_id = None
     outlook_event_url = None
@@ -97,6 +97,7 @@ def create_invite(
         outlook_event_id = event["id"]
         outlook_event_url = event["web_link"]
         meeting_link = event["join_url"] or meeting_link
+        ctx["meeting_link"] = meeting_link
         delivery = "outlook"
     elif payload.send_via_outlook and outlook_service.status(db, current_user).connected:
         rendered = _render(body, ctx)

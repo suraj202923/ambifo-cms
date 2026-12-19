@@ -349,7 +349,7 @@ function InvitesTab({ invites, outlookConnected }: { invites: { data?: MeetingIn
             <Button
               className="w-full"
               icon={<Plus size={16} />}
-              disabled={!form.customer_id || (!form.meeting_link && !form.sync_outlook) || create.isPending}
+              disabled={!form.customer_id || (form.sync_outlook ? !form.scheduled_at : !form.meeting_link) || create.isPending}
               onClick={() => create.mutate()}
             >
               Create & send invite
@@ -413,6 +413,7 @@ function InvitesTab({ invites, outlookConnected }: { invites: { data?: MeetingIn
                             <Badge tone="navy">
                               <Building2 size={11} /> {i.customer_name ?? `Customer #${i.customer_id}`}
                             </Badge>
+                            {i.delivery === 'outlook' && <Badge tone="teal">Outlook</Badge>}
                           </div>
                           <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
                             <span className="inline-flex items-center gap-1.5">
@@ -460,14 +461,27 @@ function InvitesTab({ invites, outlookConnected }: { invites: { data?: MeetingIn
                         )}
                       </div>
                       <div className="flex items-center gap-2">
-                        <a
-                          href={i.meeting_link}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-teal to-brand-teal-dark px-3 py-1.5 font-display text-xs font-bold text-white shadow-md shadow-brand-teal/25 transition-all hover:-translate-y-0.5"
-                        >
-                          Join meeting <ExternalLink size={12} />
-                        </a>
+                        {i.meeting_link && (
+                          <a
+                            href={i.meeting_link}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-teal to-brand-teal-dark px-3 py-1.5 font-display text-xs font-bold text-white shadow-md shadow-brand-teal/25 transition-all hover:-translate-y-0.5"
+                          >
+                            Join meeting <ExternalLink size={12} />
+                          </a>
+                        )}
+                        {i.outlook_event_url && (
+                          <a
+                            href={i.outlook_event_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 font-display text-xs font-bold text-slate-600 transition-colors hover:border-brand-teal hover:text-brand-teal-dark"
+                            title="Open Outlook calendar event"
+                          >
+                            <CalendarCheck size={13} /> Event
+                          </a>
+                        )}
                         <button
                           onClick={() => remove.mutate(i.id)}
                           className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
@@ -686,32 +700,29 @@ function AvailabilityTab({ list, outlookConnected }: { list: { data?: MeetingAva
                         {original.map((o, idx) => {
                           const isSelected = a.selected_option === idx + 1
                           const customMatch = a.status === 'submitted-form'
+                          const slot = a.outlook_free_busy?.find((s) => s.label === `Option ${idx + 1}`)
                           return (
                             <div
                               key={idx}
                               className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 ${
                                 isSelected && !customMatch
                                   ? 'border-brand-teal/40 bg-brand-teal/5'
-                                  : 'border-slate-100 bg-slate-50/50'
+                                  : slot && !slot.is_free
+                                    ? 'border-amber-200 bg-amber-50/60'
+                                    : 'border-slate-100 bg-slate-50/50'
                               }`}
                             >
                               <div className="flex items-center gap-2.5">
-                                <span
-                                  className={`grid h-6 w-6 shrink-0 place-items-center rounded-full font-display text-[11px] font-bold ${
-                                    isSelected && !customMatch
-                                      ? 'bg-brand-teal text-white'
-                                      : 'bg-slate-200 text-slate-500'
-                                  }`}
-                                >
+                                <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full font-display text-[11px] font-bold ${isSelected && !customMatch ? 'bg-brand-teal text-white' : 'bg-slate-200 text-slate-500'}`}>
                                   {idx + 1}
                                 </span>
                                 <span className="text-sm font-semibold text-navy-900">{fmtDateTime(o)}</span>
                               </div>
-                              {isSelected && !customMatch && (
-                                <span className="inline-flex items-center gap-1 text-xs font-bold text-brand-teal-dark">
-                                  <Check size={13} /> Selected
-                                </span>
-                              )}
+                              {isSelected && !customMatch ? (
+                                <span className="inline-flex items-center gap-1 text-xs font-bold text-brand-teal-dark"><Check size={13} /> Selected</span>
+                              ) : slot ? (
+                                <Badge tone={slot.is_free ? 'green' : 'coral'}>{slot.is_free ? 'Free' : 'Busy'}</Badge>
+                              ) : null}
                             </div>
                           )
                         })}
