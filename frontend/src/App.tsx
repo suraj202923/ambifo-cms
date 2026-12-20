@@ -9,6 +9,7 @@ import DashboardPage from './pages/DashboardPage'
 import CustomersPage from './pages/CustomersPage'
 import CustomerDetailPage from './pages/CustomerDetailPage'
 import LeadsPage from './pages/LeadsPage'
+import WebsiteDataPage from './pages/WebsiteDataPage'
 import BillingPage from './pages/BillingPage'
 import ServicesPage from './pages/ServicesPage'
 import EmailPage from './pages/EmailPage'
@@ -66,7 +67,8 @@ export default function App() {
                 <Route path="/customers" element={<CustomersPage />} />
                 <Route path="/customers/:id" element={<CustomerDetailPage />} />
                 <Route path="/leads" element={<LeadsPage />} />
-                <Route path="/website-leads" element={<LeadsPage sourceFilter="website" />} />
+                <Route path="/website-data" element={<WebsiteDataPage />} />
+                <Route path="/website-leads" element={<Navigate to="/website-data" replace />} />
                 <Route path="/billing" element={<BillingPage />} />
                 <Route path="/services" element={<ServicesPage />} />
                 <Route path="/manage-services" element={<ManageServicesPage />}>

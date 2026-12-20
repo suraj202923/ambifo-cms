@@ -25,7 +25,7 @@ const NAV_SECTIONS = [
       { to: '/', label: 'Dashboard', icon: LayoutDashboard },
       { to: '/customers', label: 'Opportunity', icon: Users },
       { to: '/leads', label: 'Leads', icon: Target },
-      { to: '/website-leads', label: 'Website Leads', icon: Globe },
+      { to: '/website-data', label: 'Website Data', icon: Globe },
       { to: '/billing', label: 'Billing Customer', icon: CreditCard },
       { to: '/manage-services', label: 'Manage Services', icon: Boxes },
     ],

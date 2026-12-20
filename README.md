@@ -119,9 +119,9 @@ FastAPI docs at <http://127.0.0.1:8000/docs> once running. Highlight endpoints (
 | Auth | `POST /api/auth/login`, `GET /api/auth/me` |
 | Admin | `GET/POST /api/admin/users`, `PUT/DELETE /api/admin/users/{id}`, `POST /api/admin/users/reset-all-passwords` |
 | Customers | `GET/POST /api/customers`, `GET/PUT/DELETE /api/customers/{id}`, `PUT /api/customers/bulk/update`, `GET/POST /api/customers/{id}/history`, `GET/PUT /api/customers/{id}/financials`, `GET /api/lookups` |
-| Leads | `GET/POST /api/leads` (optional `source` filter for Website Leads), `PUT/DELETE /api/leads/{id}`, `GET /api/leads/stats` (optional `source`), `POST /api/leads/{id}/convert` |
-| Website leads (public) | `POST /api/public/web-leads/contact`, `POST /api/public/web-leads/newsletter`, `POST /api/public/web-leads/career` (multipart, optional resume) |
-| Website leads (authenticated) | `GET /api/web-leads/resumes/{filename}` |
+| Leads | `GET/POST /api/leads` (optional `source` filter for website submissions), `PUT/DELETE /api/leads/{id}`, `GET /api/leads/stats` (optional `source`), `POST /api/leads/{id}/convert` |
+| Website forms (public) | `POST /api/public/web-leads/contact`, `POST /api/public/web-leads/newsletter`, `POST /api/public/web-leads/career` (multipart, optional resume) |
+| Website resumes (authenticated) | `GET /api/web-leads/resumes/{filename}` |
 | Dashboard | `GET /api/dashboard` |
 | Email | `GET/POST /api/email/templates`, `PUT/DELETE /api/email/templates/{id}`, `POST /api/email/render`, `POST /api/email/send`, `GET /api/email/logs`, `GET /api/email/logs/{log_id}`, `POST /api/email/bulk` (all customers/leads, by status/segment, manual list), `POST /api/email/bulk/retry-failed` |
 | Import | `POST /api/import/csv-analyze`, `POST /api/import/customers`, `POST /api/import/leads` |
@@ -153,7 +153,7 @@ Successful response:
 }
 ```
 
-All submitted fields are stored on the lead and shown in **Website Leads → View → Website form data**. Full field tables and payload examples are in `website-plan.md`.
+All submitted fields are stored on the lead and shown in **Website Data** (Contact Us, Newsletter, Career sections). Full field tables and payload examples are in `website-plan.md`.
 
 ## Verification
 

@@ -72,6 +72,7 @@ async def lifespan(app: FastAPI):
         ensure_column("email_bulk_csv_executions", "scheduled_at", "TIMESTAMP WITH TIME ZONE")
         ensure_column("email_logs", "replied_at", "TIMESTAMP WITH TIME ZONE")
         ensure_column("email_logs", "lead_id", "INTEGER")
+        ensure_column("leads", "raw_payload", "TEXT")
         added_doc_type = ensure_column(
             "customer_documents", "doc_type", "VARCHAR(30) DEFAULT 'opportunity' NOT NULL"
         )

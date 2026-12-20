@@ -55,8 +55,8 @@ type WebsiteRecord = {
 
 const FORM_LABELS: Record<FormKey, string> = {
   contact: 'Contact Us',
-  newsletter: 'Newsletter',
-  career: 'Career',
+  newsletter: 'Newsletter Signups',
+  career: 'Career Applications',
 }
 
 const FORM_TONES: Record<FormKey, Tone> = {
@@ -67,8 +67,8 @@ const FORM_TONES: Record<FormKey, Tone> = {
 
 const SECTIONS: { key: FormKey; label: string; icon: typeof Mail }[] = [
   { key: 'contact', label: 'Contact Us', icon: MessageSquare },
-  { key: 'newsletter', label: 'Newsletter', icon: Mail },
-  { key: 'career', label: 'Career', icon: Briefcase },
+  { key: 'newsletter', label: 'Newsletter Signups', icon: Mail },
+  { key: 'career', label: 'Career Applications', icon: Briefcase },
 ]
 
 function asText(value: unknown): string {
@@ -125,7 +125,7 @@ function parseRecords(leads: Lead[] | undefined): WebsiteRecord[] {
           id: `${lead.id}-${form}-${asText(submission.submitted_at)}-${records.length}`,
           lead,
           form,
-          submittedAt: asText(submission.submitted_at) || metadata.submitted_at || lead.created_at,
+          submittedAt: asText(submission.submitted_at) || asText(metadata.submitted_at) || lead.created_at,
           payload,
           metadata,
           name,
@@ -279,8 +279,8 @@ export default function WebsiteDataPage() {
   const cards = [
     { label: 'Total submissions', value: counts.all, icon: Globe, color: 'bg-navy-900/8 text-navy-800' },
     { label: 'Contact Us', value: counts.contact, icon: MessageSquare, color: 'bg-brand-teal/12 text-brand-teal-dark' },
-    { label: 'Newsletter', value: counts.newsletter, icon: Mail, color: 'bg-brand-cyan/12 text-cyan-700' },
-    { label: 'Career', value: counts.career, icon: Briefcase, color: 'bg-green-100 text-green-700' },
+    { label: 'Newsletter Signups', value: counts.newsletter, icon: Mail, color: 'bg-brand-cyan/12 text-cyan-700' },
+    { label: 'Career Applications', value: counts.career, icon: Briefcase, color: 'bg-green-100 text-green-700' },
   ]
 
   return (
@@ -349,11 +349,6 @@ export default function WebsiteDataPage() {
         </div>
       </div>
 
-      {errorMessage && (
-        <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
-          {errorMessage}
-        </div>
-      )}
 
       {isError ? (
         <Panel>
@@ -607,14 +602,18 @@ export default function WebsiteDataPage() {
         </div>
       )}
 
-      <FilePreviewModal
-        filename={selected?.resume?.filename || 'Resume.pdf'}
-        blobUrl={resumeUrl ?? undefined}
-        loading={resumeLoading}
-        error={resumeError}
-        downloadName={selected?.resume?.filename}
-        onClose={() => setPreviewOpen(false)}
-      />
+      {previewOpen && (
+        <FilePreviewModal
+          filename={selected?.resume?.filename || 'Resume.pdf'}
+          blobUrl={resumeUrl ?? undefined}
+          loading={resumeLoading}
+          error={resumeError}
+          onClose={() => {
+            setPreviewOpen(false)
+            setResumeError(null)
+          }}
+        />
+      )}
     </div>
   )
 }
