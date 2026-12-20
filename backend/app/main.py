@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -276,6 +276,46 @@ def create_app() -> FastAPI:
     app.include_router(password_vault.router)
     app.include_router(gathering.router)
     app.include_router(gathering.public_router)
+
+    @app.middleware("http")
+    async def restrict_public_cors(request: Request, call_next):
+        origin = (request.headers.get("origin") or "").rstrip("/")
+        path = request.url.path
+        is_public_api = path.startswith("/api/public/")
+        public_allowed = settings.public_cors_origin_list
+
+        if origin and request.method.upper() == "OPTIONS":
+            if is_public_api:
+                if origin in public_allowed:
+                    response = JSONResponse({"detail": "OK"}, status_code=200)
+                    response.headers["Access-Control-Allow-Origin"] = origin
+                    response.headers["Vary"] = "Origin"
+                    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+                    response.headers["Access-Control-Allow-Headers"] = request.headers.get(
+                        "access-control-request-headers", "content-type, authorization"
+                    )
+                    response.headers["Access-Control-Max-Age"] = "600"
+                    return response
+                return JSONResponse({"detail": "CORS origin not allowed"}, status_code=403)
+            # Non-public OPTIONS: let CORSMiddleware handle for configured CRM origins.
+
+        response = await call_next(request)
+        if origin and is_public_api:
+            # Public API: only ambifo.com (PUBLIC_CORS_ORIGINS). Strip any CORS headers
+            # added by CORSMiddleware so localhost/other origins are not allowed.
+            if origin in public_allowed:
+                response.headers["Access-Control-Allow-Origin"] = origin
+                response.headers["Vary"] = "Origin"
+            else:
+                for h in (
+                    "access-control-allow-origin",
+                    "access-control-allow-credentials",
+                    "access-control-allow-methods",
+                    "access-control-allow-headers",
+                ):
+                    if h in response.headers:
+                        del response.headers[h]
+        return response
 
     @app.get("/health")
     def health():

@@ -21,8 +21,9 @@ class Settings(BaseSettings):
     engine_url: str = "http://127.0.0.1:8081"
     default_admin_username: str = "admin"
     default_admin_password: str = "admin123"
-    frontend_url: str = "https://ambifo.com"
-    cors_origins: str = "https://ambifo.com,https://www.ambifo.com"
+    frontend_url: str = "http://localhost:5173"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    public_cors_origins: str = "https://ambifo.com,https://www.ambifo.com"
 
     smtp_host: str | None = None
     smtp_port: int = 587
@@ -37,6 +38,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def public_cors_origin_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.public_cors_origins.split(",") if o.strip()]
 
 
 @lru_cache
