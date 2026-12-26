@@ -33,6 +33,7 @@ import QuestionnairePage from './pages/manage-services/requirements/Questionnair
 import InfrastructurePage from './pages/manage-services/requirements/InfrastructurePage'
 import WorkloadsPage from './pages/manage-services/requirements/WorkloadsPage'
 import AssignmentsPage from './pages/manage-services/requirements/AssignmentsPage'
+import SummaryPage from './pages/manage-services/requirements/SummaryPage'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
@@ -89,6 +90,7 @@ export default function App() {
                   <Route path="requirements/infrastructure" element={<InfrastructurePage />} />
                   <Route path="requirements/workloads" element={<WorkloadsPage />} />
                   <Route path="requirements/assignments" element={<AssignmentsPage />} />
+                  <Route path="requirements/summary" element={<SummaryPage />} />
                   <Route path="requirements" element={<Navigate to="requirements/discovery" replace />} />
                 </Route>
                 <Route path="/email" element={<EmailPage />} />

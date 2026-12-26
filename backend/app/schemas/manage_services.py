@@ -5,6 +5,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 ServiceStatus = Literal["active", "inactive"]
 ConfigurationType = Literal["boolean", "coverage", "frequency", "conditional", "sla", "custom"]
+IncidentStatus = Literal["open", "investigating", "waiting_customer", "resolved", "closed"]
+ChangeStatus = Literal[
+    "draft", "pending_approval", "approved", "scheduled",
+    "in_progress", "completed", "rejected", "cancelled",
+]
+ApprovalStatus = Literal["pending", "approved", "rejected", "not_required"]
+RiskLevel = Literal["low", "medium", "high"]
 
 T = TypeVar("T")
 
@@ -341,5 +348,127 @@ class ChangeSlaRuleOut(ChangeSlaRuleBase):
     id: int
     profile_id: int
     display_resolution: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ServiceIncidentBase(BaseModel):
+    customer_id: int
+    service_id: int | None = None
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+    category: str | None = None
+    priority_code: str = "P3"
+    priority_label: str | None = None
+    status: IncidentStatus = "open"
+    reported_by: str | None = None
+    assigned_to: str | None = None
+    reported_at: datetime | None = None
+    response_at: datetime | None = None
+    resolved_at: datetime | None = None
+    closed_at: datetime | None = None
+    root_cause: str | None = None
+    resolution_notes: str | None = None
+    notes: str | None = None
+
+
+class ServiceIncidentCreate(ServiceIncidentBase):
+    pass
+
+
+class ServiceIncidentUpdate(BaseModel):
+    customer_id: int | None = None
+    service_id: int | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+    category: str | None = None
+    priority_code: str | None = None
+    priority_label: str | None = None
+    status: IncidentStatus | None = None
+    reported_by: str | None = None
+    assigned_to: str | None = None
+    reported_at: datetime | None = None
+    response_at: datetime | None = None
+    resolved_at: datetime | None = None
+    closed_at: datetime | None = None
+    root_cause: str | None = None
+    resolution_notes: str | None = None
+    notes: str | None = None
+
+
+class ServiceIncidentOut(ServiceIncidentBase):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    incident_number: str
+    customer_name: str | None = None
+    service_name: str | None = None
+    response_due_at: datetime | None = None
+    resolution_due_at: datetime | None = None
+    response_sla_met: bool | None = None
+    resolution_sla_met: bool | None = None
+    sla_profile_code: str | None = None
+    response_target_label: str | None = None
+    resolution_target_label: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ServiceChangeBase(BaseModel):
+    customer_id: int
+    service_id: int | None = None
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+    change_type: str = "Standard"
+    status: ChangeStatus = "draft"
+    risk_level: RiskLevel | None = None
+    requested_by: str | None = None
+    assigned_to: str | None = None
+    approval_status: ApprovalStatus = "pending"
+    approved_by: str | None = None
+    approved_at: datetime | None = None
+    requested_at: datetime | None = None
+    scheduled_at: datetime | None = None
+    completed_at: datetime | None = None
+    implementation_plan: str | None = None
+    rollback_plan: str | None = None
+    notes: str | None = None
+
+
+class ServiceChangeCreate(ServiceChangeBase):
+    pass
+
+
+class ServiceChangeUpdate(BaseModel):
+    customer_id: int | None = None
+    service_id: int | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+    change_type: str | None = None
+    status: ChangeStatus | None = None
+    risk_level: RiskLevel | None = None
+    requested_by: str | None = None
+    assigned_to: str | None = None
+    approval_status: ApprovalStatus | None = None
+    approved_by: str | None = None
+    approved_at: datetime | None = None
+    requested_at: datetime | None = None
+    scheduled_at: datetime | None = None
+    completed_at: datetime | None = None
+    implementation_plan: str | None = None
+    rollback_plan: str | None = None
+    notes: str | None = None
+
+
+class ServiceChangeOut(ServiceChangeBase):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    change_number: str
+    customer_name: str | None = None
+    service_name: str | None = None
+    approval_body: str | None = None
+    due_at: datetime | None = None
+    resolution_target_label: str | None = None
     created_at: datetime
     updated_at: datetime

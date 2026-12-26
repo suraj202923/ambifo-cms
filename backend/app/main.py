@@ -32,6 +32,7 @@ from .routers import (
     meetings,
     outlook,
     password_vault,
+    service_operations,
     web_leads,
 )
 from .schemas.dashboard import DashboardOut  # noqa: F401  (register response models)
@@ -262,6 +263,7 @@ def create_app() -> FastAPI:
     app.include_router(web_leads.router)
     app.include_router(billing.router)
     app.include_router(manage_services.router)
+    app.include_router(service_operations.router)
     app.include_router(dashboard.router)
     app.include_router(imports.router)
     app.include_router(email.router)

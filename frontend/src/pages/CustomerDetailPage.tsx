@@ -9,6 +9,7 @@ import {
   Briefcase,
   Building2,
   Calculator,
+  ClipboardList,
   CalendarClock,
   Clock3,
   Cloud,
@@ -718,6 +719,9 @@ function DetailsTab({ customerId, onOpenHistory }: { customerId: number; onOpenH
             {customer.manage_services ? (
               <Link to="/services" className="font-semibold text-brand-teal-dark hover:underline">Yes — open services</Link>
             ) : 'No'}
+          </Row>
+          <Row icon={ClipboardList} label="Discovery assessments">
+            <Link to={`/manage-services/requirements/discovery?customer_id=${customerId}`} className="font-semibold text-brand-teal-dark hover:underline">Open discovery workspace</Link>
           </Row>
           <Row icon={CalendarClock} label="Next action planned">{customer.next_action_planned ?? '—'}</Row>
         </Sec>

@@ -338,7 +338,7 @@ function qs(params: Record<string, QueryParam> = {}) {
 
 export const discoveryApi = {
   template: () => api<DiscoveryTemplate>('/api/discovery/template'),
-  assessments: (params: { limit?: number; offset?: number } = {}) =>
+  assessments: (params: { limit?: number; offset?: number; customer_id?: number } = {}) =>
     api<DiscoveryAssessment[]>(`/api/discovery/assessments${qs(params)}`),
   createAssessment: (payload: DiscoveryAssessmentCreate) =>
     api<DiscoveryAssessment>('/api/discovery/assessments', { method: 'POST', body: payload }),

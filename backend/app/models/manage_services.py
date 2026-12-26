@@ -1,5 +1,8 @@
+from datetime import datetime
+
 from sqlalchemy import (
     Boolean,
+    DateTime,
     Float,
     ForeignKey,
     Integer,
@@ -266,3 +269,87 @@ class ChangeSlaRule(IDMixin, TimestampMixin, Base):
         if self.resolution_value is None:
             return None
         return f"{self.resolution_value} {self.resolution_unit}" if self.resolution_unit else self.resolution_value
+
+
+class ServiceIncident(IDMixin, TimestampMixin, Base):
+    __tablename__ = "service_incidents"
+
+    incident_number: Mapped[str] = mapped_column(String(40), unique=True, index=True, nullable=False)
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("customers.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    service_id: Mapped[int | None] = mapped_column(
+        ForeignKey("managed_services.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(200), index=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    category: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    priority_code: Mapped[str] = mapped_column(String(20), default="P3", index=True, nullable=False)
+    priority_label: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    status: Mapped[str] = mapped_column(String(30), default="open", index=True, nullable=False)
+    reported_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    assigned_to: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    response_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    response_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolution_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    response_sla_met: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    resolution_sla_met: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    root_cause: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolution_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sla_profile_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    customer: Mapped["Customer"] = relationship()
+    service: Mapped["ManagedService | None"] = relationship()
+
+    @property
+    def customer_name(self) -> str | None:
+        return self.customer.customer_name if self.customer else None
+
+    @property
+    def service_name(self) -> str | None:
+        return self.service.name if self.service else None
+
+
+class ServiceChangeRecord(IDMixin, TimestampMixin, Base):
+    __tablename__ = "service_change_records"
+
+    change_number: Mapped[str] = mapped_column(String(40), unique=True, index=True, nullable=False)
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("customers.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    service_id: Mapped[int | None] = mapped_column(
+        ForeignKey("managed_services.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(200), index=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    change_type: Mapped[str] = mapped_column(String(80), default="Standard", index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="draft", index=True, nullable=False)
+    risk_level: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    requested_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    assigned_to: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    approval_body: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    approval_status: Mapped[str] = mapped_column(String(30), default="pending", nullable=False)
+    approved_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    implementation_plan: Mapped[str | None] = mapped_column(Text, nullable=True)
+    rollback_plan: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    customer: Mapped["Customer"] = relationship()
+    service: Mapped["ManagedService | None"] = relationship()
+
+    @property
+    def customer_name(self) -> str | None:
+        return self.customer.customer_name if self.customer else None
+
+    @property
+    def service_name(self) -> str | None:
+        return self.service.name if self.service else None

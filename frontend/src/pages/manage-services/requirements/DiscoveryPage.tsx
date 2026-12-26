@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ClipboardList, ExternalLink, Plus, Trash2 } from 'lucide-react'
 import { discoveryApi, type DiscoveryAssessment, type DiscoveryAssessmentCreate } from '../../../api/discovery'
 import { customerApi } from '../../../api'
@@ -22,6 +22,9 @@ function fmtDate(v: string | null | undefined) {
 export default function DiscoveryPage() {
   const qc = useQueryClient()
   const { showToast } = useToast()
+  const [params] = useSearchParams()
+  const customerIdParam = Number(params.get('customer_id'))
+  const customerId = Number.isFinite(customerIdParam) && customerIdParam > 0 ? customerIdParam : undefined
   const [selectedId, setSelectedId] = useState<number | null>(getSelectedAssessmentId())
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [form, setForm] = useState<DiscoveryAssessmentCreate>(EMPTY)
@@ -29,8 +32,11 @@ export default function DiscoveryPage() {
 
   const customers = useQuery({ queryKey: ['customers', 'all'], queryFn: () => customerApi.list() })
   const template = useQuery({ queryKey: ['discovery', 'template'], queryFn: discoveryApi.template })
-  const assessments = useQuery({ queryKey: ['discovery', 'assessments'], queryFn: () => discoveryApi.assessments() })
-  const activeId = selectedId ?? assessments.data?.[0]?.id ?? null
+  const assessments = useQuery({
+    queryKey: ['discovery', 'assessments', customerId ?? null],
+    queryFn: () => discoveryApi.assessments(customerId ? { customer_id: customerId } : {}),
+  })
+  const activeId = assessments.data?.find((a) => a.id === selectedId)?.id ?? assessments.data?.[0]?.id ?? null
   const progress = useQuery({
     queryKey: ['discovery', 'progress', activeId],
     queryFn: () => discoveryApi.progress(activeId!),
@@ -109,7 +115,7 @@ export default function DiscoveryPage() {
   ]
 
   const openCreate = () => {
-    const firstCustomer = customers.data?.[0]?.id ?? 0
+    const firstCustomer = customerId ?? customers.data?.[0]?.id ?? 0
     setForm({ ...EMPTY, customer_id: firstCustomer, title: `Cloud Discovery - ${new Date().toLocaleDateString()}` })
     setDrawerOpen(true)
   }
@@ -118,7 +124,7 @@ export default function DiscoveryPage() {
     <div className="space-y-5">
       <PageHead
         title="Discovery Workspace"
-        subtitle="Create and manage cloud requirement gathering assessments per customer."
+        subtitle={customerId ? `Cloud requirement gathering assessments for customer #${customerId}.` : 'Create and manage cloud requirement gathering assessments per customer.'}
         actions={<Button onClick={openCreate}><Plus size={15} /> New assessment</Button>}
       />
 
@@ -171,6 +177,7 @@ export default function DiscoveryPage() {
                 <Link to="/manage-services/requirements/questionnaire" className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-3 py-2 font-display text-xs font-bold text-white hover:bg-navy-800">Open questionnaire <ExternalLink size={13} /></Link>
                 <Link to="/manage-services/requirements/workloads" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 font-display text-xs font-bold text-slate-700 hover:bg-slate-50">Workloads</Link>
                 <Link to="/manage-services/requirements/infrastructure" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 font-display text-xs font-bold text-slate-700 hover:bg-slate-50">Evidence</Link>
+                <Link to={`/manage-services/requirements/summary?assessment_id=${selected.id}`} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 font-display text-xs font-bold text-slate-700 hover:bg-slate-50">Summary / Print</Link>
               </div>
             </div>
           )}

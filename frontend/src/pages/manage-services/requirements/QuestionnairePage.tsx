@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { CheckCircle2, Save } from 'lucide-react'
@@ -69,6 +69,22 @@ function QuestionnaireWorkspace({ assessmentId, template, assessment, progress }
   const [activeSection, setActiveSection] = useState<number | null>(null)
   const [drafts, setDrafts] = useState<Draft>(() => buildDrafts(assessment.answers))
   const [dirty, setDirty] = useState<Record<number, boolean>>({})
+  const draftsRef = useRef<Draft>(drafts)
+  const timers = useRef<Record<number, number>>({})
+
+  useEffect(() => () => {
+    Object.values(timers.current).forEach((t) => window.clearTimeout(t))
+  }, [])
+
+  const autosave = useMutation({
+    mutationFn: ({ questionId, payload }: { questionId: number; payload: DiscoveryAnswerUpdate }) =>
+      discoveryApi.saveAnswer(assessmentId, questionId, payload),
+    onSuccess: (_, vars) => {
+      setDirty((d) => ({ ...d, [vars.questionId]: false }))
+      qc.invalidateQueries({ queryKey: ['discovery', 'progress', assessmentId] })
+    },
+    onError: (e) => showToast(e.message, 'error'),
+  })
 
   const saveOne = useMutation({
     mutationFn: ({ questionId, payload }: { questionId: number; payload: DiscoveryAnswerUpdate }) =>
@@ -83,6 +99,8 @@ function QuestionnaireWorkspace({ assessmentId, template, assessment, progress }
 
   const saveAll = useMutation({
     mutationFn: async () => {
+      Object.values(timers.current).forEach((t) => window.clearTimeout(t))
+      timers.current = {}
       const answers = Object.entries(dirty)
         .filter(([, v]) => v)
         .map(([qid]) => ({ question_id: Number(qid), ...(drafts[Number(qid)] ?? {}) }))
@@ -110,8 +128,14 @@ function QuestionnaireWorkspace({ assessmentId, template, assessment, progress }
   }, [current])
 
   const setField = (questionId: number, patch: DiscoveryAnswerUpdate) => {
-    setDrafts((d) => ({ ...d, [questionId]: { ...(d[questionId] ?? {}), ...patch } }))
+    const next = { ...(drafts[questionId] ?? {}), ...patch }
+    draftsRef.current = { ...draftsRef.current, [questionId]: next }
+    setDrafts((d) => ({ ...d, [questionId]: next }))
     setDirty((d) => ({ ...d, [questionId]: true }))
+    window.clearTimeout(timers.current[questionId])
+    timers.current[questionId] = window.setTimeout(() => {
+      autosave.mutate({ questionId, payload: draftsRef.current[questionId] ?? next })
+    }, 900)
   }
 
   const dirtyCount = Object.values(dirty).filter(Boolean).length

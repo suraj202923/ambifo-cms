@@ -5,8 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
-from ..deps import get_current_user
+from ..deps import get_current_user, require_admin
 from ..models.crm import Customer
+from ..models.manage_services import ServiceAuditLog
 from ..models.discovery import (
     DiscoveryAnswer,
     DiscoveryAssessment,
@@ -247,6 +248,25 @@ def _save_stamp() -> str:
     return datetime.utcnow().isoformat(timespec="seconds")
 
 
+def _log_audit(
+    db: Session,
+    user: User,
+    entity_type: str,
+    entity_id: int,
+    action: str,
+    summary: str | None = None,
+) -> None:
+    db.add(
+        ServiceAuditLog(
+            entity_type=entity_type,
+            entity_id=entity_id,
+            action=action,
+            changed_by=user.username,
+            changes_summary=summary,
+        )
+    )
+
+
 def _upsert_answer(
     db: Session,
     assessment_id: int,
@@ -434,25 +454,29 @@ def get_template(
 def list_assessments(
     limit: int = Query(default=200, le=1000),
     offset: int = Query(default=0, ge=0),
+    customer_id: int | None = None,
     db: Session = Depends(get_db),
     _user: User = Depends(get_current_user),
 ):
-      assessments = (
-          db.query(DiscoveryAssessment)
-          .options(selectinload(DiscoveryAssessment.customer))
-          .order_by(DiscoveryAssessment.created_at.desc(), DiscoveryAssessment.id.desc())
-          .limit(limit)
-          .offset(offset)
-          .all()
-      )
-      results = []
-      for assessment in assessments:
-          item = DiscoveryAssessmentOut.model_validate(assessment)
-          item.customer_name = (
-              assessment.customer.customer_name if assessment.customer else None
-          )
-          results.append(item)
-      return results
+    query = db.query(DiscoveryAssessment).options(
+        selectinload(DiscoveryAssessment.customer)
+    )
+    if customer_id is not None:
+        query = query.filter(DiscoveryAssessment.customer_id == customer_id)
+    assessments = (
+        query.order_by(DiscoveryAssessment.created_at.desc(), DiscoveryAssessment.id.desc())
+        .limit(limit)
+        .offset(offset)
+        .all()
+    )
+    results = []
+    for assessment in assessments:
+        item = DiscoveryAssessmentOut.model_validate(assessment)
+        item.customer_name = (
+            assessment.customer.customer_name if assessment.customer else None
+        )
+        results.append(item)
+    return results
 
 
 @router.post(
@@ -463,7 +487,7 @@ def list_assessments(
 def create_assessment(
     payload: DiscoveryAssessmentCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     _get(db, Customer, payload.customer_id, "Customer")
     template = _active_template(db)
@@ -479,6 +503,8 @@ def create_assessment(
         created_by=user.username,
     )
     db.add(assessment)
+    db.flush()
+    _log_audit(db, user, "discovery", assessment.id, "create", f"Created discovery assessment: {assessment.title}")
     db.commit()
     db.refresh(assessment)
     return assessment
@@ -555,11 +581,12 @@ def update_assessment(
     assessment_id: int,
     payload: DiscoveryAssessmentUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
     _apply(assessment, payload, ASSESSMENT_FIELDS)
     assessment.last_saved_at = _save_stamp()
+    _log_audit(db, user, "discovery", assessment_id, "update", f"Updated discovery assessment: {assessment.title}")
     db.commit()
     db.refresh(assessment)
     return assessment
@@ -569,10 +596,12 @@ def update_assessment(
 def delete_assessment(
     assessment_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
+    title = assessment.title
     db.delete(assessment)
+    _log_audit(db, user, "discovery", assessment_id, "delete", f"Deleted discovery assessment: {title}")
     db.commit()
 
 
@@ -639,11 +668,12 @@ def save_answer(
     question_id: int,
     payload: DiscoveryAnswerUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
     answer = _upsert_answer(db, assessment.id, question_id, payload)
     assessment.last_saved_at = _save_stamp()
+    _log_audit(db, user, "discovery", assessment_id, "save_answer", f"Question {question_id}")
     db.commit()
     db.refresh(answer)
     return answer
@@ -657,13 +687,14 @@ def save_answers_bulk(
     assessment_id: int,
     payload: DiscoveryAnswerBulk,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
     answers = [
         _upsert_answer(db, assessment.id, item.question_id, item) for item in payload.answers
     ]
     assessment.last_saved_at = _save_stamp()
+    _log_audit(db, user, "discovery", assessment_id, "save_answers_bulk", f"{len(answers)} answers")
     db.commit()
     for answer in answers:
         db.refresh(answer)
@@ -679,11 +710,13 @@ def create_workload(
     assessment_id: int,
     payload: DiscoveryWorkloadCreate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
     workload = DiscoveryWorkload(assessment_id=assessment.id, **payload.model_dump())
     db.add(workload)
+    db.flush()
+    _log_audit(db, user, "discovery", assessment_id, "create_workload", f"Workload {workload.id}: {workload.application_name or ''}")
     db.commit()
     db.refresh(workload)
     return workload
@@ -698,12 +731,13 @@ def update_workload(
     workload_id: int,
     payload: DiscoveryWorkloadUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     workload = _get(db, DiscoveryWorkload, workload_id, "Discovery workload")
     if workload.assessment_id != assessment_id:
         raise HTTPException(status_code=404, detail="Discovery workload not found")
     _apply(workload, payload, WORKLOAD_FIELDS)
+    _log_audit(db, user, "discovery", assessment_id, "update_workload", f"Workload {workload_id}")
     db.commit()
     db.refresh(workload)
     return workload
@@ -717,12 +751,13 @@ def delete_workload(
     assessment_id: int,
     workload_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     workload = _get(db, DiscoveryWorkload, workload_id, "Discovery workload")
     if workload.assessment_id != assessment_id:
         raise HTTPException(status_code=404, detail="Discovery workload not found")
     db.delete(workload)
+    _log_audit(db, user, "discovery", assessment_id, "delete_workload", f"Workload {workload_id}")
     db.commit()
 
 
@@ -736,7 +771,7 @@ def save_workload_score(
     criterion_id: int,
     payload: DiscoveryScoreUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     workload = _get(db, DiscoveryWorkload, workload_id, "Discovery workload")
     if workload.assessment_id != assessment_id:
@@ -744,6 +779,7 @@ def save_workload_score(
     score = _upsert_workload_score(db, workload, criterion_id, payload)
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
     assessment.last_saved_at = _save_stamp()
+    _log_audit(db, user, "discovery", assessment_id, "save_workload_score", f"Workload {workload_id}, criterion {criterion_id}")
     db.commit()
     db.refresh(score)
     return score
@@ -758,7 +794,7 @@ def save_readiness_score(
     area_id: int,
     payload: DiscoveryScoreUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
     _get(db, DiscoveryReadinessArea, area_id, "Readiness area")
@@ -782,6 +818,7 @@ def save_readiness_score(
         score.score = payload.score
         score.remarks = payload.remarks
     assessment.last_saved_at = _save_stamp()
+    _log_audit(db, user, "discovery", assessment_id, "save_readiness", f"Area {area_id}")
     db.commit()
     db.refresh(score)
     return score
@@ -796,7 +833,7 @@ def save_document_status(
     request_id: int,
     payload: DiscoveryDocumentStatusUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
     _get(db, DiscoveryDocumentRequest, request_id, "Document request")
@@ -818,6 +855,7 @@ def save_document_status(
     else:
         _apply(row, payload, ["status", "evidence", "remarks"])
     assessment.last_saved_at = _save_stamp()
+    _log_audit(db, user, "discovery", assessment_id, "save_document", f"Request {request_id}")
     db.commit()
     db.refresh(row)
     return row
@@ -832,7 +870,7 @@ def save_checklist_item(
     template_id: int,
     payload: DiscoveryChecklistItemUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
     _get(db, DiscoveryChecklistTemplate, template_id, "Discovery checklist template")
@@ -854,6 +892,7 @@ def save_checklist_item(
     else:
         _apply(row, payload, ["status", "evidence", "remarks"])
     assessment.last_saved_at = _save_stamp()
+    _log_audit(db, user, "discovery", assessment_id, "save_checklist", f"Checklist {template_id}")
     db.commit()
     db.refresh(row)
     return row
@@ -868,7 +907,7 @@ def save_responsibility(
     area_id: int,
     payload: DiscoveryResponsibilityAnswerUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
     _get(db, DiscoveryResponsibilityArea, area_id, "Responsibility area")
@@ -890,6 +929,7 @@ def save_responsibility(
     else:
         _apply(row, payload, ["customer", "ambifo", "shared", "remarks"])
     assessment.last_saved_at = _save_stamp()
+    _log_audit(db, user, "discovery", assessment_id, "save_responsibility", f"Area {area_id}")
     db.commit()
     db.refresh(row)
     return row
@@ -904,7 +944,7 @@ def save_red_flag(
     template_id: int,
     payload: DiscoveryRedFlagItemUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
     _get(db, DiscoveryRedFlagTemplate, template_id, "Red flag template")
@@ -926,6 +966,7 @@ def save_red_flag(
     else:
         _apply(row, payload, ["status", "notes"])
     assessment.last_saved_at = _save_stamp()
+    _log_audit(db, user, "discovery", assessment_id, "save_red_flag", f"Red flag {template_id}")
     db.commit()
     db.refresh(row)
     return row
@@ -940,7 +981,7 @@ def save_deliverable(
     template_id: int,
     payload: DiscoveryDeliverableItemUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
     _get(db, DiscoveryDeliverableTemplate, template_id, "Deliverable template")
@@ -962,6 +1003,7 @@ def save_deliverable(
     else:
         _apply(row, payload, ["status", "evidence", "remarks"])
     assessment.last_saved_at = _save_stamp()
+    _log_audit(db, user, "discovery", assessment_id, "save_deliverable", f"Deliverable {template_id}")
     db.commit()
     db.refresh(row)
     return row
@@ -975,7 +1017,7 @@ def save_signoff(
     assessment_id: int,
     payload: DiscoverySignoffUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
     signoff = (
@@ -994,6 +1036,7 @@ def save_signoff(
     else:
         _apply(signoff, payload, SIGNOFF_FIELDS)
     assessment.last_saved_at = _save_stamp()
+    _log_audit(db, user, "discovery", assessment_id, "save_signoff", f"Status {signoff.document_status}")
     db.commit()
     db.refresh(signoff)
     return signoff
@@ -1008,7 +1051,7 @@ def save_signoff_checklist(
     item_id: int,
     payload: DiscoverySignoffChecklistItemUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     assessment = _get(db, DiscoveryAssessment, assessment_id, "Discovery assessment")
     _get(db, DiscoverySignoffChecklist, item_id, "Sign-off checklist item")
@@ -1030,6 +1073,7 @@ def save_signoff_checklist(
     else:
         _apply(row, payload, ["checked", "remarks"])
     assessment.last_saved_at = _save_stamp()
+    _log_audit(db, user, "discovery", assessment_id, "save_signoff_checklist", f"Item {item_id}")
     db.commit()
     db.refresh(row)
     return row

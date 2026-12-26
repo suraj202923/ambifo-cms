@@ -65,6 +65,8 @@ from .manage_services import (  # noqa: F401, E402
     SlaProfile,
     SlaRule,
     ChangeSlaRule,
+    ServiceIncident,
+    ServiceChangeRecord,
 )
 from .discovery import (  # noqa: F401, E402
     DiscoveryAnswer,
