@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { CheckCircle2, Save } from 'lucide-react'
-import { discoveryApi, type DiscoveryAnswerUpdate, type DiscoveryQuestion, type DiscoverySection } from '../../../api/discovery'
+import { discoveryApi, type DiscoveryAnswerUpdate, type DiscoveryQuestion } from '../../../api/discovery'
 import { Badge, Button, EmptyState, Field, Panel, Spinner, inputCls, selectCls } from '../../../components/ui'
 import { useToast } from '../../../components/ToastProvider'
 import { getSelectedAssessmentId } from './discoveryState'
@@ -10,8 +10,6 @@ import { getSelectedAssessmentId } from './discoveryState'
 const STATUSES = ['Answered', 'Partial', 'Unknown', 'N/A'] as const
 
 type Draft = Record<number, DiscoveryAnswerUpdate>
-
-function qKey(id: number) { return String(id) }
 
 export default function QuestionnairePage() {
   const qc = useQueryClient()
@@ -101,7 +99,7 @@ export default function QuestionnairePage() {
   }
 
   if (!assessmentId) {
-    return <EmptyState message="Select a discovery assessment first." action={<Link to="/manage-services/requirements/discovery" className="text-brand-teal-dark underline">Go to Discovery</Link>} />
+    return <div className="space-y-3"><EmptyState message="Select a discovery assessment first." /><div className="text-center"><Link to="/manage-services/requirements/discovery" className="text-brand-teal-dark underline">Go to Discovery</Link></div></div>
   }
   if (template.isLoading || assessment.isLoading) return <Spinner label="Loading questionnaire..." />
   if (template.error || assessment.error) return <EmptyState message={(template.error || assessment.error)?.message ?? 'Failed to load.'} />

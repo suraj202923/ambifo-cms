@@ -119,7 +119,7 @@ export default function DiscoveryPage() {
       <PageHead
         title="Discovery Workspace"
         subtitle="Create and manage cloud requirement gathering assessments per customer."
-        action={<Button onClick={openCreate}><Plus size={15} /> New assessment</Button>}
+        actions={<Button onClick={openCreate}><Plus size={15} /> New assessment</Button>}
       />
 
       <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">

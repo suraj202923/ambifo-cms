@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Plus, Save, Trash2 } from 'lucide-react'
-import { discoveryApi, type DiscoveryWorkload, type DiscoveryWorkloadPayload } from '../../../api/discovery'
+import { discoveryApi, type DiscoveryWorkload, type DiscoveryWorkloadPayload, type DiscoveryWorkloadScore } from '../../../api/discovery'
 import { Button, EmptyState, Field, Panel, Spinner, inputCls, selectCls } from '../../../components/ui'
 import ConfirmDialog from '../../../components/manage-services/ConfirmDialog'
 import { useToast } from '../../../components/ToastProvider'
@@ -15,8 +15,6 @@ const EMPTY: DiscoveryWorkloadPayload = {
   network_requirements: '', compliance_scope: '', rto: '', rpo: '', licensing: '', migration_strategy: 'Rehost',
   migration_wave: '', target_environment: '', remarks: '',
 }
-
-function num(v: string) { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 
 export default function WorkloadsPage() {
   const qc = useQueryClient()
@@ -54,7 +52,7 @@ export default function WorkloadsPage() {
     onError: (e) => showToast(e.message, 'error'),
   })
 
-  if (!assessmentId) return <EmptyState message="Select a discovery assessment first." action={<Link to="/manage-services/requirements/discovery" className="text-brand-teal-dark underline">Go to Discovery</Link>} />
+  if (!assessmentId) return <div className="space-y-3"><EmptyState message="Select a discovery assessment first." /><div className="text-center"><Link to="/manage-services/requirements/discovery" className="text-brand-teal-dark underline">Go to Discovery</Link></div></div>
   if (assessment.isLoading || template.isLoading) return <Spinner label="Loading workloads..." />
   if (assessment.error) return <EmptyState message={assessment.error.message} />
 
@@ -101,7 +99,7 @@ export default function WorkloadsPage() {
       </Panel>
 
       {workloads.length === 0 ? <EmptyState message="No workloads captured yet." /> : workloads.map((w) => (
-        <WorkloadCard key={w.id} workload={w} criteria={criteria} onSave={(payload) => update.mutate({ id: w.id, payload })} onDelete={() => setDeleteTarget(w)} onScore={(criterionId, score) => saveScore.mutate({ workloadId: w.id, criterionId, score })} saving={update.isPending} />
+        <WorkloadCard key={w.id} workload={w} scores={(assessment.data?.workload_scores ?? []).filter((s) => s.workload_id === w.id)} criteria={criteria} onSave={(payload) => update.mutate({ id: w.id, payload })} onDelete={() => setDeleteTarget(w)} onScore={(criterionId, score) => saveScore.mutate({ workloadId: w.id, criterionId, score })} saving={update.isPending} />
       ))}
 
       <ConfirmDialog open={!!deleteTarget} title="Delete workload" message={deleteTarget ? `Delete workload "${deleteTarget.application_name || deleteTarget.workload_id || deleteTarget.id}"?` : ''} confirmLabel="Delete workload" busy={remove.isPending} onCancel={() => setDeleteTarget(null)} onConfirm={() => deleteTarget && remove.mutate(deleteTarget.id)} />
@@ -109,13 +107,13 @@ export default function WorkloadsPage() {
   )
 }
 
-function WorkloadCard({ workload, criteria, onSave, onDelete, onScore, saving }: { workload: DiscoveryWorkload; criteria: { id: number; name: string; weight: number; scoring_guidance: string | null }[]; onSave: (p: DiscoveryWorkloadPayload) => void; onDelete: () => void; onScore: (criterionId: number, score: number) => void; saving: boolean }) {
+function WorkloadCard({ workload, scores, criteria, onSave, onDelete, onScore, saving }: { workload: DiscoveryWorkload; scores: DiscoveryWorkloadScore[]; criteria: { id: number; name: string; weight: number; scoring_guidance: string | null }[]; onSave: (p: DiscoveryWorkloadPayload) => void; onDelete: () => void; onScore: (criterionId: number, score: number) => void; saving: boolean }) {
   const [local, setLocal] = useState<DiscoveryWorkloadPayload>({
     workload_id: workload.workload_id, application_name: workload.application_name, business_owner: workload.business_owner,
     technical_owner: workload.technical_owner, business_criticality: workload.business_criticality, migration_strategy: workload.migration_strategy,
     rto: workload.rto, rpo: workload.rpo, hosting_location: workload.hosting_location, target_environment: workload.target_environment, remarks: workload.remarks,
   })
-  const scoreMap = new Map(workload.scores.map((s) => [s.criterion_id, s.score]))
+  const scoreMap = new Map(scores.map((s) => [s.criterion_id, s.score]))
   return (
     <Panel className="p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">

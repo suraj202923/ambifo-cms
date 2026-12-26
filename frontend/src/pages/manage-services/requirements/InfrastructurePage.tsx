@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Save } from 'lucide-react'
 import { discoveryApi } from '../../../api/discovery'
-import { Button, EmptyState, Field, Panel, Spinner, inputCls, selectCls } from '../../../components/ui'
+import { Button, EmptyState, Panel, Spinner, inputCls, selectCls } from '../../../components/ui'
 import { useToast } from '../../../components/ToastProvider'
 import { getSelectedAssessmentId } from './discoveryState'
 
@@ -19,16 +19,16 @@ export default function InfrastructurePage() {
   const saveReadiness = useMutation({ mutationFn: ({ id, payload }: any) => discoveryApi.saveReadiness(assessmentId!, id, payload), onSuccess: () => { qc.invalidateQueries({ queryKey: ['discovery', 'assessment', assessmentId] }); showToast('Saved.'); }, onError: (e) => showToast(e.message, 'error') })
   const saveResp = useMutation({ mutationFn: ({ id, payload }: any) => discoveryApi.saveResponsibility(assessmentId!, id, payload), onSuccess: () => { qc.invalidateQueries({ queryKey: ['discovery', 'assessment', assessmentId] }); showToast('Saved.'); }, onError: (e) => showToast(e.message, 'error') })
 
-  if (!assessmentId) return <EmptyState message="Select a discovery assessment first." action={<Link to="/manage-services/requirements/discovery" className="text-brand-teal-dark underline">Go to Discovery</Link>} />
+  if (!assessmentId) return <div className="space-y-3"><EmptyState message="Select a discovery assessment first." /><div className="text-center"><Link to="/manage-services/requirements/discovery" className="text-brand-teal-dark underline">Go to Discovery</Link></div></div>
   if (template.isLoading || assessment.isLoading) return <Spinner label="Loading..." />
   if (template.error || assessment.error) return <EmptyState message={(template.error || assessment.error)?.message ?? 'Failed to load.'} />
 
   const t = template.data!
   const a = assessment.data!
-  const docByReq = new Map(a.document_statuses.map((d) => [d.request_id, d]))
-  const checkByTpl = new Map(a.checklist_items.map((d) => [d.template_id, d]))
+  const docByReq = new Map(a.documents.map((d) => [d.request_id, d]))
+  const checkByTpl = new Map(a.checklist.map((d) => [d.template_id, d]))
   const readinessByArea = new Map(a.readiness_scores.map((d) => [d.area_id, d]))
-  const respByArea = new Map(a.responsibility_answers.map((d) => [d.area_id, d]))
+  const respByArea = new Map(a.responsibilities.map((d) => [d.area_id, d]))
 
   return (
     <div className="space-y-5">

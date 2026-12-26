@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Plus, Save } from 'lucide-react'
-import { discoveryApi } from '../../../api/discovery'
+import { Save } from 'lucide-react'
+import { discoveryApi, type DiscoveryTemplate, type DiscoveryAssessmentDetail } from '../../../api/discovery'
 import { Button, EmptyState, Field, Panel, Spinner, inputCls, selectCls } from '../../../components/ui'
 import { useToast } from '../../../components/ToastProvider'
 import { getSelectedAssessmentId } from './discoveryState'
@@ -13,15 +13,13 @@ export default function AssignmentsPage() {
   const assessmentId = getSelectedAssessmentId()
   const template = useQuery({ queryKey: ['discovery', 'template'], queryFn: discoveryApi.template })
   const assessment = useQuery({ queryKey: ['discovery', 'assessment', assessmentId], queryFn: () => discoveryApi.assessment(assessmentId!), enabled: !!assessmentId })
-  const [newFlag, setNewFlag] = useState({ red_flag: '', risk_followup: '', status: 'Open' })
 
   const saveRedFlag = useMutation({ mutationFn: ({ id, payload }: any) => discoveryApi.saveRedFlag(assessmentId!, id, payload), onSuccess: () => { qc.invalidateQueries({ queryKey: ['discovery', 'assessment', assessmentId] }); showToast('Saved.'); }, onError: (e) => showToast(e.message, 'error') })
-  const createRedFlag = useMutation({ mutationFn: () => discoveryApi.createRedFlag(assessmentId!, newFlag), onSuccess: () => { qc.invalidateQueries({ queryKey: ['discovery', 'assessment', assessmentId] }); setNewFlag({ red_flag: '', risk_followup: '', status: 'Open' }); showToast('Red flag added.'); }, onError: (e) => showToast(e.message, 'error') })
   const saveDeliverable = useMutation({ mutationFn: ({ id, payload }: any) => discoveryApi.saveDeliverable(assessmentId!, id, payload), onSuccess: () => { qc.invalidateQueries({ queryKey: ['discovery', 'assessment', assessmentId] }); showToast('Saved.'); }, onError: (e) => showToast(e.message, 'error') })
   const saveSignoff = useMutation({ mutationFn: (payload: any) => discoveryApi.saveSignoff(assessmentId!, payload), onSuccess: () => { qc.invalidateQueries({ queryKey: ['discovery', 'assessment', assessmentId] }); showToast('Sign-off saved.'); }, onError: (e) => showToast(e.message, 'error') })
   const saveSignoffCheck = useMutation({ mutationFn: ({ id, checked }: any) => discoveryApi.saveSignoffChecklist(assessmentId!, id, checked), onSuccess: () => { qc.invalidateQueries({ queryKey: ['discovery', 'assessment', assessmentId] }); }, onError: (e) => showToast(e.message, 'error') })
 
-  if (!assessmentId) return <EmptyState message="Select a discovery assessment first." action={<Link to="/manage-services/requirements/discovery" className="text-brand-teal-dark underline">Go to Discovery</Link>} />
+  if (!assessmentId) return <div className="space-y-3"><EmptyState message="Select a discovery assessment first." /><div className="text-center"><Link to="/manage-services/requirements/discovery" className="text-brand-teal-dark underline">Go to Discovery</Link></div></div>
   if (template.isLoading || assessment.isLoading) return <Spinner label="Loading..." />
   if (template.error || assessment.error) return <EmptyState message={(template.error || assessment.error)?.message ?? 'Failed to load.'} />
 
@@ -38,73 +36,63 @@ export default function AssignmentsPage() {
       <Panel className="p-5">
         <h3 className="font-display text-sm font-bold text-navy-900">Red Flags / Follow-up (Appendix F)</h3>
         <div className="mt-4 space-y-3">
-          {a.red_flag_items.map((item) => <RedFlagRow key={item.id} item={item} onSave={(payload) => saveRedFlag.mutate({ id: item.id, payload })} />)}
-          <div className="rounded-xl border border-dashed border-slate-300 p-3">
-            <div className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-400">Add custom red flag</div>
-            <div className="grid gap-2 md:grid-cols-[1fr_1fr_160px_auto]">
-              <input className={inputCls} value={newFlag.red_flag} onChange={(e)=>setNewFlag((c)=>({ ...c, red_flag: e.target.value }))} placeholder="Red flag" />
-              <input className={inputCls} value={newFlag.risk_followup} onChange={(e)=>setNewFlag((c)=>({ ...c, risk_followup: e.target.value }))} placeholder="Risk / follow-up" />
-              <select className={selectCls} value={newFlag.status} onChange={(e)=>setNewFlag((c)=>({ ...c, status: e.target.value }))}>{['Open','In Review','Mitigated','Accepted'].map((s)=><option key={s} value={s}>{s}</option>)}</select>
-              <Button onClick={() => createRedFlag.mutate()} disabled={!newFlag.red_flag.trim() || createRedFlag.isPending}><Plus size={14} /> Add</Button>
-            </div>
-          </div>
+          {t.appendices.appendix_f.map((rf) => {
+            const row = a.red_flags.find((r) => r.template_id === rf.id)
+            return <RedFlagRow key={rf.id} title={rf.red_flag} followup={rf.risk_followup} status={row?.status ?? ''} notes={row?.notes ?? ''} onSave={(payload) => saveRedFlag.mutate({ id: rf.id, payload })} />
+          })}
         </div>
       </Panel>
 
       <Panel className="p-5">
         <h3 className="font-display text-sm font-bold text-navy-900">Deliverables (Appendix G)</h3>
         <div className="mt-4 space-y-3">
-          {a.deliverable_items.map((item) => <DeliverableRow key={item.id} item={item} onSave={(payload) => saveDeliverable.mutate({ id: item.id, payload })} />)}
-          {a.deliverable_items.length === 0 && <EmptyState message="Deliverables will appear after the assessment is loaded from template." />}
+          {t.appendices.appendix_g.map((d) => {
+            const row = a.deliverables.find((r) => r.template_id === d.id)
+            return <DeliverableRow key={d.id} title={d.deliverable} description={d.description} status={row?.status ?? ''} evidence={row?.evidence ?? ''} remarks={row?.remarks ?? ''} onSave={(payload) => saveDeliverable.mutate({ id: d.id, payload })} />
+          })}
         </div>
       </Panel>
 
-      <SignoffPanel
-        template={t}
-        assessment={a}
-        onSave={(payload) => saveSignoff.mutate(payload)}
-        onToggle={(id, checked) => saveSignoffCheck.mutate({ id, checked })}
-        saving={saveSignoff.isPending}
-      />
+      <SignoffPanel template={t} assessment={a} onSave={(payload) => saveSignoff.mutate(payload)} onToggle={(id, checked) => saveSignoffCheck.mutate({ id, checked })} saving={saveSignoff.isPending} />
     </div>
   )
 }
 
-function RedFlagRow({ item, onSave }: { item: any; onSave: (p: any) => void }) {
-  const [status, setStatus] = useState(item.status ?? 'Open')
-  const [remarks, setRemarks] = useState(item.remarks ?? '')
+function RedFlagRow({ title, followup, status, notes, onSave }: { title: string; followup: string | null; status: string; notes: string; onSave: (p: any) => void }) {
+  const [st, setSt] = useState(status)
+  const [n, setN] = useState(notes)
   return (
     <div className="rounded-xl border border-slate-200 p-3">
-      <div className="text-sm font-semibold text-navy-900">{item.red_flag}</div>
-      <div className="mt-1 text-xs text-slate-500">{item.risk_followup || 'No follow-up text'}</div>
+      <div className="text-sm font-semibold text-navy-900">{title}</div>
+      <div className="mt-1 text-xs text-slate-500">{followup || 'No follow-up text'}</div>
       <div className="mt-2 grid gap-2 md:grid-cols-[180px_1fr_auto]">
-        <select className={selectCls} value={status} onChange={(e)=>setStatus(e.target.value)}>{['Open','In Review','Mitigated','Accepted'].map((s)=><option key={s} value={s}>{s}</option>)}</select>
-        <input className={inputCls} value={remarks} onChange={(e)=>setRemarks(e.target.value)} placeholder="Remarks / owner / next step" />
-        <Button variant="secondary" onClick={() => onSave({ status, remarks })}><Save size={14} /></Button>
+        <select className={selectCls} value={st} onChange={(e)=>setSt(e.target.value)}><option value="">Status</option>{['Open','In Review','Mitigated','Accepted','N/A'].map((s)=><option key={s} value={s}>{s}</option>)}</select>
+        <input className={inputCls} value={n} onChange={(e)=>setN(e.target.value)} placeholder="Notes / owner / next step" />
+        <Button variant="secondary" onClick={() => onSave({ status: st || null, notes: n || null })}><Save size={14} /></Button>
       </div>
     </div>
   )
 }
 
-function DeliverableRow({ item, onSave }: { item: any; onSave: (p: any) => void }) {
-  const [status, setStatus] = useState(item.status ?? 'Pending')
-  const [evidence, setEvidence] = useState(item.evidence ?? '')
-  const [remarks, setRemarks] = useState(item.remarks ?? '')
+function DeliverableRow({ title, description, status, evidence, remarks, onSave }: { title: string; description: string | null; status: string; evidence: string; remarks: string; onSave: (p: any) => void }) {
+  const [st, setSt] = useState(status)
+  const [ev, setEv] = useState(evidence)
+  const [re, setRe] = useState(remarks)
   return (
     <div className="rounded-xl border border-slate-200 p-3">
-      <div className="text-sm font-semibold text-navy-900">{item.deliverable}</div>
-      <div className="mt-1 text-xs text-slate-500">{item.description || ''}</div>
+      <div className="text-sm font-semibold text-navy-900">{title}</div>
+      <div className="mt-1 text-xs text-slate-500">{description || ''}</div>
       <div className="mt-2 grid gap-2 md:grid-cols-[180px_1fr_1fr_auto]">
-        <select className={selectCls} value={status} onChange={(e)=>setStatus(e.target.value)}>{['Pending','In Progress','Ready','Delivered','N/A'].map((s)=><option key={s} value={s}>{s}</option>)}</select>
-        <input className={inputCls} value={evidence} onChange={(e)=>setEvidence(e.target.value)} placeholder="Evidence / link" />
-        <input className={inputCls} value={remarks} onChange={(e)=>setRemarks(e.target.value)} placeholder="Remarks" />
-        <Button variant="secondary" onClick={() => onSave({ status, evidence, remarks })}><Save size={14} /></Button>
+        <select className={selectCls} value={st} onChange={(e)=>setSt(e.target.value)}><option value="">Status</option>{['Pending','In Progress','Ready','Delivered','N/A'].map((s)=><option key={s} value={s}>{s}</option>)}</select>
+        <input className={inputCls} value={ev} onChange={(e)=>setEv(e.target.value)} placeholder="Evidence / link" />
+        <input className={inputCls} value={re} onChange={(e)=>setRe(e.target.value)} placeholder="Remarks" />
+        <Button variant="secondary" onClick={() => onSave({ status: st || null, evidence: ev || null, remarks: re || null })}><Save size={14} /></Button>
       </div>
     </div>
   )
 }
 
-function SignoffPanel({ template, assessment, onSave, onToggle, saving }: any) {
+function SignoffPanel({ template, assessment, onSave, onToggle, saving }: { template: DiscoveryTemplate; assessment: DiscoveryAssessmentDetail; onSave: (p: any) => void; onToggle: (id: number, checked: boolean) => void; saving: boolean }) {
   const s = assessment.signoff
   const [form, setForm] = useState<any>({
     customer_name: s?.customer_name ?? assessment.customer_name ?? '',
@@ -119,7 +107,7 @@ function SignoffPanel({ template, assessment, onSave, onToggle, saving }: any) {
     document_status: s?.document_status ?? 'Draft',
     important_note: s?.important_note ?? template.signoff.important_note ?? '',
   })
-  const checks = new Map((s?.checklist_items ?? []).map((i: any) => [i.checklist_id, i]))
+  const checks = new Map((assessment.signoff_checklist ?? []).map((i) => [i.template_id, i]))
   return (
     <Panel className="p-5">
       <div className="flex items-center justify-between gap-3">
@@ -152,8 +140,8 @@ function SignoffPanel({ template, assessment, onSave, onToggle, saving }: any) {
       <div className="mt-4 rounded-xl border border-slate-200 p-4">
         <div className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-400">Final validation checklist</div>
         <div className="grid gap-2 md:grid-cols-2">
-          {template.signoff.checklist.map((item: any) => {
-            const row: any = checks.get(item.id)
+          {template.signoff.checklist.map((item) => {
+            const row = checks.get(item.id)
             return (
               <label key={item.id} className="flex items-start gap-2 text-sm text-slate-700">
                 <input type="checkbox" className="mt-1" checked={!!row?.checked} onChange={(e)=>onToggle(item.id, e.target.checked)} />

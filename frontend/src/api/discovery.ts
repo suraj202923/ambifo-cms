@@ -160,8 +160,6 @@ export interface DiscoveryWorkloadScore {
   id: number
   workload_id: number
   criterion_id: number
-  criterion_name: string | null
-  weight: number | null
   score: number
   remarks: string | null
 }
@@ -195,7 +193,6 @@ export interface DiscoveryWorkload {
   migration_wave: string | null
   target_environment: string | null
   remarks: string | null
-  scores: DiscoveryWorkloadScore[]
   weighted_score: number
 }
 
@@ -212,9 +209,6 @@ export interface DiscoveryDocumentStatus {
   id: number
   assessment_id: number
   request_id: number
-  group_code: string | null
-  group_title: string | null
-  name: string | null
   status: string | null
   evidence: string | null
   remarks: string | null
@@ -224,8 +218,6 @@ export interface DiscoveryChecklistItem {
   id: number
   assessment_id: number
   template_id: number
-  activity: string | null
-  purpose: string | null
   status: string | null
   evidence: string | null
   remarks: string | null
@@ -235,29 +227,24 @@ export interface DiscoveryResponsibilityAnswer {
   id: number
   assessment_id: number
   area_id: number
-  service_area: string | null
-  customer: boolean
-  ambifo: boolean
-  shared: boolean
+  customer: boolean | null
+  ambifo: boolean | null
+  shared: boolean | null
   remarks: string | null
 }
 
 export interface DiscoveryRedFlagItem {
   id: number
   assessment_id: number
-  template_id: number | null
-  red_flag: string
-  risk_followup: string | null
+  template_id: number
   status: string | null
-  remarks: string | null
+  notes: string | null
 }
 
 export interface DiscoveryDeliverableItem {
   id: number
   assessment_id: number
-  template_id: number | null
-  deliverable: string
-  description: string | null
+  template_id: number
   status: string | null
   evidence: string | null
   remarks: string | null
@@ -266,9 +253,9 @@ export interface DiscoveryDeliverableItem {
 export interface DiscoverySignoffChecklistItem {
   id: number
   assessment_id: number
-  checklist_id: number
-  label: string | null
-  checked: boolean
+  template_id: number
+  checked: boolean | null
+  remarks: string | null
 }
 
 export interface DiscoverySignoff {
@@ -285,19 +272,20 @@ export interface DiscoverySignoff {
   ambifo_signature: string | null
   document_status: string | null
   important_note: string | null
-  checklist_items: DiscoverySignoffChecklistItem[]
 }
 
 export interface DiscoveryAssessmentDetail extends DiscoveryAssessment {
   answers: DiscoveryAnswer[]
   workloads: DiscoveryWorkload[]
+  workload_scores: DiscoveryWorkloadScore[]
   readiness_scores: DiscoveryReadinessScore[]
-  document_statuses: DiscoveryDocumentStatus[]
-  checklist_items: DiscoveryChecklistItem[]
-  responsibility_answers: DiscoveryResponsibilityAnswer[]
-  red_flag_items: DiscoveryRedFlagItem[]
-  deliverable_items: DiscoveryDeliverableItem[]
+  documents: DiscoveryDocumentStatus[]
+  checklist: DiscoveryChecklistItem[]
+  responsibilities: DiscoveryResponsibilityAnswer[]
+  red_flags: DiscoveryRedFlagItem[]
+  deliverables: DiscoveryDeliverableItem[]
   signoff: DiscoverySignoff | null
+  signoff_checklist: DiscoverySignoffChecklistItem[]
 }
 
 export interface DiscoverySectionProgress {
