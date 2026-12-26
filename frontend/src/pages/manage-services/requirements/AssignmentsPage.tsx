@@ -38,7 +38,7 @@ export default function AssignmentsPage() {
         <div className="mt-4 space-y-3">
           {t.appendices.appendix_f.map((rf) => {
             const row = a.red_flags.find((r) => r.template_id === rf.id)
-            return <RedFlagRow key={rf.id} title={rf.red_flag} followup={rf.risk_followup} status={row?.status ?? ''} notes={row?.notes ?? ''} onSave={(payload) => saveRedFlag.mutate({ id: rf.id, payload })} />
+            return <RedFlagRow key={`${rf.id}-${row?.status ?? ''}-${row?.notes ?? ''}`} title={rf.red_flag} followup={rf.risk_followup} status={row?.status ?? ''} notes={row?.notes ?? ''} onSave={(payload) => saveRedFlag.mutate({ id: rf.id, payload })} />
           })}
         </div>
       </Panel>
@@ -48,12 +48,12 @@ export default function AssignmentsPage() {
         <div className="mt-4 space-y-3">
           {t.appendices.appendix_g.map((d) => {
             const row = a.deliverables.find((r) => r.template_id === d.id)
-            return <DeliverableRow key={d.id} title={d.deliverable} description={d.description} status={row?.status ?? ''} evidence={row?.evidence ?? ''} remarks={row?.remarks ?? ''} onSave={(payload) => saveDeliverable.mutate({ id: d.id, payload })} />
+            return <DeliverableRow key={`${d.id}-${row?.status ?? ''}-${row?.evidence ?? ''}-${row?.remarks ?? ''}`} title={d.deliverable} description={d.description} status={row?.status ?? ''} evidence={row?.evidence ?? ''} remarks={row?.remarks ?? ''} onSave={(payload) => saveDeliverable.mutate({ id: d.id, payload })} />
           })}
         </div>
       </Panel>
 
-      <SignoffPanel template={t} assessment={a} onSave={(payload) => saveSignoff.mutate(payload)} onToggle={(id, checked) => saveSignoffCheck.mutate({ id, checked })} saving={saveSignoff.isPending} />
+      <SignoffPanel key={`${a.id}-${a.signoff?.document_status ?? ''}-${a.last_saved_at ?? ''}`} template={t} assessment={a} onSave={(payload) => saveSignoff.mutate(payload)} onToggle={(id, checked) => saveSignoffCheck.mutate({ id, checked })} saving={saveSignoff.isPending} />
     </div>
   )
 }

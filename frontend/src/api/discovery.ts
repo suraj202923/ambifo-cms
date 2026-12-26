@@ -200,7 +200,7 @@ export interface DiscoveryReadinessScore {
   id: number
   assessment_id: number
   area_id: number
-  area_name: string | null
+  area_name?: string | null
   score: number
   remarks: string | null
 }

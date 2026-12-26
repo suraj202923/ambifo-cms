@@ -35,6 +35,7 @@ from ..models.discovery import (
 from ..models.user import User
 from ..schemas.discovery import (
     DiscoveryAnswerBulk,
+    DiscoveryAnswerOut,
     DiscoveryAnswerUpdate,
     DiscoveryAppendicesOut,
     DiscoveryAppendixAOut,
@@ -43,22 +44,30 @@ from ..schemas.discovery import (
     DiscoveryAssessmentDetail,
     DiscoveryAssessmentOut,
     DiscoveryAssessmentUpdate,
+    DiscoveryChecklistItemOut,
     DiscoveryChecklistItemUpdate,
+    DiscoveryDeliverableItemOut,
     DiscoveryDeliverableItemUpdate,
+    DiscoveryDocumentStatusOut,
     DiscoveryDocumentStatusUpdate,
     DiscoveryProgressOut,
     DiscoveryQuestionOut,
     DiscoveryReadinessScoreOut,
+    DiscoveryRedFlagItemOut,
     DiscoveryRedFlagItemUpdate,
+    DiscoveryResponsibilityAnswerOut,
     DiscoveryResponsibilityAnswerUpdate,
     DiscoveryScoreUpdate,
     DiscoverySectionOut,
     DiscoverySectionProgress,
+    DiscoverySignoffChecklistItemOut,
     DiscoverySignoffChecklistItemUpdate,
+    DiscoverySignoffOut,
     DiscoverySignoffStructureOut,
     DiscoverySignoffUpdate,
     DiscoveryTemplateOut,
     DiscoveryWorkloadCreate,
+    DiscoveryWorkloadOut,
     DiscoveryWorkloadScoreOut,
     DiscoveryWorkloadUpdate,
 )
@@ -257,7 +266,7 @@ def _upsert_answer(
         answer = DiscoveryAnswer(
             assessment_id=assessment_id,
             question_id=question_id,
-            **payload.model_dump(),
+            **payload.model_dump(exclude={"question_id"}),
         )
         db.add(answer)
     else:
@@ -428,14 +437,22 @@ def list_assessments(
     db: Session = Depends(get_db),
     _user: User = Depends(get_current_user),
 ):
-    return (
-        db.query(DiscoveryAssessment)
-        .options(selectinload(DiscoveryAssessment.customer))
-        .order_by(DiscoveryAssessment.created_at.desc(), DiscoveryAssessment.id.desc())
-        .limit(limit)
-        .offset(offset)
-        .all()
-    )
+      assessments = (
+          db.query(DiscoveryAssessment)
+          .options(selectinload(DiscoveryAssessment.customer))
+          .order_by(DiscoveryAssessment.created_at.desc(), DiscoveryAssessment.id.desc())
+          .limit(limit)
+          .offset(offset)
+          .all()
+      )
+      results = []
+      for assessment in assessments:
+          item = DiscoveryAssessmentOut.model_validate(assessment)
+          item.customer_name = (
+              assessment.customer.customer_name if assessment.customer else None
+          )
+          results.append(item)
+      return results
 
 
 @router.post(
@@ -473,7 +490,64 @@ def get_assessment(
     db: Session = Depends(get_db),
     _user: User = Depends(get_current_user),
 ):
-    return _assessment(db, assessment_id)
+    assessment = _assessment(db, assessment_id)
+    weights = {
+        criterion.id: criterion.weight
+        for criterion in db.query(DiscoveryScoringCriterion)
+        .filter(DiscoveryScoringCriterion.template_id == assessment.template_id)
+        .all()
+    }
+    workloads: list[DiscoveryWorkloadOut] = []
+    workload_scores: list[DiscoveryWorkloadScoreOut] = []
+    for workload in assessment.workloads:
+        workload_out = DiscoveryWorkloadOut.model_validate(workload)
+        workload_out.weighted_score = round(
+            sum(
+                score.score * weights.get(score.criterion_id, 0)
+                for score in workload.scores
+            ),
+            2,
+        )
+        workloads.append(workload_out)
+        workload_scores.extend(
+            DiscoveryWorkloadScoreOut.model_validate(score) for score in workload.scores
+        )
+    base = DiscoveryAssessmentOut.model_validate(assessment)
+    base.customer_name = assessment.customer.customer_name if assessment.customer else None
+    return DiscoveryAssessmentDetail(
+        **base.model_dump(),
+        answers=[DiscoveryAnswerOut.model_validate(a) for a in assessment.answers],
+        workloads=workloads,
+        workload_scores=workload_scores,
+        readiness_scores=[
+            DiscoveryReadinessScoreOut.model_validate(s) for s in assessment.readiness_scores
+        ],
+        documents=[
+            DiscoveryDocumentStatusOut.model_validate(d) for d in assessment.document_statuses
+        ],
+        checklist=[
+            DiscoveryChecklistItemOut.model_validate(c) for c in assessment.checklist_items
+        ],
+        responsibilities=[
+            DiscoveryResponsibilityAnswerOut.model_validate(r)
+            for r in assessment.responsibility_answers
+        ],
+        red_flags=[
+            DiscoveryRedFlagItemOut.model_validate(r) for r in assessment.red_flag_items
+        ],
+        deliverables=[
+            DiscoveryDeliverableItemOut.model_validate(d) for d in assessment.deliverable_items
+        ],
+        signoff=(
+            DiscoverySignoffOut.model_validate(assessment.signoff)
+            if assessment.signoff
+            else None
+        ),
+        signoff_checklist=[
+            DiscoverySignoffChecklistItemOut.model_validate(s)
+            for s in assessment.signoff_checklist_items
+        ],
+    )
 
 
 @router.patch("/assessments/{assessment_id}", response_model=DiscoveryAssessmentOut)
@@ -598,7 +672,7 @@ def save_answers_bulk(
 
 @router.post(
     "/assessments/{assessment_id}/workloads",
-    response_model=DiscoveryWorkloadCreate,
+    response_model=DiscoveryWorkloadOut,
     status_code=status.HTTP_201_CREATED,
 )
 def create_workload(
@@ -617,7 +691,7 @@ def create_workload(
 
 @router.put(
     "/assessments/{assessment_id}/workloads/{workload_id}",
-    response_model=DiscoveryWorkloadCreate,
+    response_model=DiscoveryWorkloadOut,
 )
 def update_workload(
     assessment_id: int,

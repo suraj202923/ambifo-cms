@@ -99,7 +99,7 @@ export default function WorkloadsPage() {
       </Panel>
 
       {workloads.length === 0 ? <EmptyState message="No workloads captured yet." /> : workloads.map((w) => (
-        <WorkloadCard key={w.id} workload={w} scores={(assessment.data?.workload_scores ?? []).filter((s) => s.workload_id === w.id)} criteria={criteria} onSave={(payload) => update.mutate({ id: w.id, payload })} onDelete={() => setDeleteTarget(w)} onScore={(criterionId, score) => saveScore.mutate({ workloadId: w.id, criterionId, score })} saving={update.isPending} />
+        <WorkloadCard key={`${w.id}-${w.application_name}-${w.workload_id}-${w.business_criticality}-${w.business_owner}-${w.technical_owner}-${w.migration_strategy}-${w.rto}-${w.rpo}-${w.hosting_location}-${w.target_environment}-${w.remarks}`} workload={w} scores={(assessment.data?.workload_scores ?? []).filter((s) => s.workload_id === w.id)} criteria={criteria} onSave={(payload) => update.mutate({ id: w.id, payload })} onDelete={() => setDeleteTarget(w)} onScore={(criterionId, score) => saveScore.mutate({ workloadId: w.id, criterionId, score })} saving={update.isPending} />
       ))}
 
       <ConfirmDialog open={!!deleteTarget} title="Delete workload" message={deleteTarget ? `Delete workload "${deleteTarget.application_name || deleteTarget.workload_id || deleteTarget.id}"?` : ''} confirmLabel="Delete workload" busy={remove.isPending} onCancel={() => setDeleteTarget(null)} onConfirm={() => deleteTarget && remove.mutate(deleteTarget.id)} />
@@ -142,7 +142,7 @@ function WorkloadCard({ workload, scores, criteria, onSave, onDelete, onScore, s
               const val = scoreMap.get(c.id) ?? 0
               return (
                 <label key={c.id} className="block">
-                  <div className="mb-1 text-xs font-semibold text-slate-700">{c.name} <span className="text-slate-400">({Math.round(c.weight * 100)}%)</span></div>
+                  <div className="mb-1 text-xs font-semibold text-slate-700">{c.name} <span className="text-slate-400">({Math.round(c.weight * 100)}%)</span>{val > 0 && val <= 2 && <span className="ml-1 text-red-600">Low</span>}</div>
                   <select className={selectCls} value={val || ''} onChange={(e) => onScore(c.id, Number(e.target.value))}>
                     <option value="">Score</option>
                     {[1,2,3,4,5].map((n) => <option key={n} value={n}>{n}</option>)}

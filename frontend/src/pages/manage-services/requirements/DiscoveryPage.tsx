@@ -30,22 +30,22 @@ export default function DiscoveryPage() {
   const customers = useQuery({ queryKey: ['customers', 'all'], queryFn: () => customerApi.list() })
   const template = useQuery({ queryKey: ['discovery', 'template'], queryFn: discoveryApi.template })
   const assessments = useQuery({ queryKey: ['discovery', 'assessments'], queryFn: () => discoveryApi.assessments() })
+  const activeId = selectedId ?? assessments.data?.[0]?.id ?? null
   const progress = useQuery({
-    queryKey: ['discovery', 'progress', selectedId],
-    queryFn: () => discoveryApi.progress(selectedId!),
-    enabled: !!selectedId,
+    queryKey: ['discovery', 'progress', activeId],
+    queryFn: () => discoveryApi.progress(activeId!),
+    enabled: !!activeId,
   })
 
   useEffect(() => {
-    if (!selectedId && assessments.data?.length) {
-      setSelectedId(assessments.data[0].id)
-      setSelectedAssessmentId(assessments.data[0].id)
+    if (activeId && activeId !== getSelectedAssessmentId()) {
+      setSelectedAssessmentId(activeId)
     }
-  }, [assessments.data, selectedId])
+  }, [activeId])
 
   const selected = useMemo(
-    () => assessments.data?.find((a) => a.id === selectedId) ?? null,
-    [assessments.data, selectedId],
+    () => assessments.data?.find((a) => a.id === activeId) ?? null,
+    [assessments.data, activeId],
   )
 
   const create = useMutation({
@@ -65,7 +65,7 @@ export default function DiscoveryPage() {
     mutationFn: (id: number) => discoveryApi.deleteAssessment(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['discovery', 'assessments'] })
-      if (deleteTarget?.id === selectedId) {
+      if (deleteTarget?.id === activeId) {
         setSelectedId(null)
         setSelectedAssessmentId(null)
       }
@@ -88,7 +88,7 @@ export default function DiscoveryPage() {
           }}
           className="text-left"
         >
-          <div className={`font-semibold ${row.id === selectedId ? 'text-brand-teal-dark' : 'text-navy-900'}`}>{row.title}</div>
+          <div className={`font-semibold ${row.id === activeId ? 'text-brand-teal-dark' : 'text-navy-900'}`}>{row.title}</div>
           <div className="text-xs text-slate-400">{row.customer_name || `Customer #${row.customer_id}`}</div>
         </button>
       ),

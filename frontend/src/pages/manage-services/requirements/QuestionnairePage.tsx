@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { CheckCircle2, Save } from 'lucide-react'
-import { discoveryApi, type DiscoveryAnswerUpdate, type DiscoveryQuestion } from '../../../api/discovery'
+import { discoveryApi, type DiscoveryAnswerUpdate, type DiscoveryAssessmentDetail, type DiscoveryProgress, type DiscoveryQuestion, type DiscoveryTemplate } from '../../../api/discovery'
 import { Badge, Button, EmptyState, Field, Panel, Spinner, inputCls, selectCls } from '../../../components/ui'
 import { useToast } from '../../../components/ToastProvider'
 import { getSelectedAssessmentId } from './discoveryState'
@@ -11,14 +11,24 @@ const STATUSES = ['Answered', 'Partial', 'Unknown', 'N/A'] as const
 
 type Draft = Record<number, DiscoveryAnswerUpdate>
 
-export default function QuestionnairePage() {
-  const qc = useQueryClient()
-  const { showToast } = useToast()
-  const assessmentId = getSelectedAssessmentId()
-  const [activeSection, setActiveSection] = useState<number | null>(null)
-  const [drafts, setDrafts] = useState<Draft>({})
-  const [dirty, setDirty] = useState<Record<number, boolean>>({})
+function buildDrafts(answers: DiscoveryAssessmentDetail['answers']): Draft {
+  const next: Draft = {}
+  for (const a of answers) {
+    next[a.question_id] = {
+      status: (a.status as any) ?? null,
+      answer: a.answer ?? '',
+      source: a.source ?? '',
+      evidence_attachment: a.evidence_attachment ?? '',
+      remarks: a.remarks ?? '',
+      validation_owner: a.validation_owner ?? '',
+      last_updated: a.last_updated ?? '',
+    }
+  }
+  return next
+}
 
+export default function QuestionnairePage() {
+  const assessmentId = getSelectedAssessmentId()
   const template = useQuery({ queryKey: ['discovery', 'template'], queryFn: discoveryApi.template })
   const assessment = useQuery({
     queryKey: ['discovery', 'assessment', assessmentId],
@@ -31,31 +41,38 @@ export default function QuestionnairePage() {
     enabled: !!assessmentId,
   })
 
-  useEffect(() => {
-    if (!activeSection && template.data?.sections?.length) setActiveSection(template.data.sections[0].id)
-  }, [template.data, activeSection])
+  if (!assessmentId) {
+    return <div className="space-y-3"><EmptyState message="Select a discovery assessment first." /><div className="text-center"><Link to="/manage-services/requirements/discovery" className="text-brand-teal-dark underline">Go to Discovery</Link></div></div>
+  }
+  if (template.isLoading || assessment.isLoading) return <Spinner label="Loading questionnaire..." />
+  if (template.error || assessment.error) return <EmptyState message={(template.error || assessment.error)?.message ?? 'Failed to load.'} />
 
-  useEffect(() => {
-    if (!assessment.data) return
-    const next: Draft = {}
-    for (const a of assessment.data.answers) {
-      next[a.question_id] = {
-        status: (a.status as any) ?? null,
-        answer: a.answer ?? '',
-        source: a.source ?? '',
-        evidence_attachment: a.evidence_attachment ?? '',
-        remarks: a.remarks ?? '',
-        validation_owner: a.validation_owner ?? '',
-        last_updated: a.last_updated ?? '',
-      }
-    }
-    setDrafts(next)
-    setDirty({})
-  }, [assessment.data])
+  return (
+    <QuestionnaireWorkspace
+      key={`${assessmentId}-${assessment.data!.last_saved_at ?? ''}`}
+      assessmentId={assessmentId}
+      template={template.data!}
+      assessment={assessment.data!}
+      progress={progress.data}
+    />
+  )
+}
+
+function QuestionnaireWorkspace({ assessmentId, template, assessment, progress }: {
+  assessmentId: number
+  template: DiscoveryTemplate
+  assessment: DiscoveryAssessmentDetail
+  progress: DiscoveryProgress | undefined
+}) {
+  const qc = useQueryClient()
+  const { showToast } = useToast()
+  const [activeSection, setActiveSection] = useState<number | null>(null)
+  const [drafts, setDrafts] = useState<Draft>(() => buildDrafts(assessment.answers))
+  const [dirty, setDirty] = useState<Record<number, boolean>>({})
 
   const saveOne = useMutation({
     mutationFn: ({ questionId, payload }: { questionId: number; payload: DiscoveryAnswerUpdate }) =>
-      discoveryApi.saveAnswer(assessmentId!, questionId, payload),
+      discoveryApi.saveAnswer(assessmentId, questionId, payload),
     onSuccess: (_, vars) => {
       setDirty((d) => ({ ...d, [vars.questionId]: false }))
       qc.invalidateQueries({ queryKey: ['discovery', 'progress', assessmentId] })
@@ -70,7 +87,7 @@ export default function QuestionnairePage() {
         .filter(([, v]) => v)
         .map(([qid]) => ({ question_id: Number(qid), ...(drafts[Number(qid)] ?? {}) }))
       if (!answers.length) return []
-      return discoveryApi.saveAnswersBulk(assessmentId!, answers)
+      return discoveryApi.saveAnswersBulk(assessmentId, answers)
     },
     onSuccess: (res: any[]) => {
       if (res.length) showToast(`Saved ${res.length} answer(s).`)
@@ -81,14 +98,13 @@ export default function QuestionnairePage() {
     onError: (e) => showToast(e.message, 'error'),
   })
 
-  const sections = template.data?.sections ?? []
+  const sections = template.sections ?? []
   const current = sections.find((s) => s.id === activeSection) ?? sections[0]
   const sectionQuestions = useMemo(() => {
     if (!current) return [] as DiscoveryQuestion[]
     const subs = [...(current.subsections ?? [])].sort((a, b) => a.display_order - b.display_order)
     const top = (current.questions ?? []).filter((q) => !q.subsection_id).sort((a, b) => a.display_order - b.display_order)
     const nested = subs.flatMap((sub) => [...(sub.questions ?? [])].sort((a, b) => a.display_order - b.display_order))
-    // API may include questions both on section and subsection; de-dupe by id
     const seen = new Set<number>()
     return [...top, ...nested].filter((q) => (seen.has(q.id) ? false : (seen.add(q.id), true)))
   }, [current])
@@ -98,12 +114,6 @@ export default function QuestionnairePage() {
     setDirty((d) => ({ ...d, [questionId]: true }))
   }
 
-  if (!assessmentId) {
-    return <div className="space-y-3"><EmptyState message="Select a discovery assessment first." /><div className="text-center"><Link to="/manage-services/requirements/discovery" className="text-brand-teal-dark underline">Go to Discovery</Link></div></div>
-  }
-  if (template.isLoading || assessment.isLoading) return <Spinner label="Loading questionnaire..." />
-  if (template.error || assessment.error) return <EmptyState message={(template.error || assessment.error)?.message ?? 'Failed to load.'} />
-
   const dirtyCount = Object.values(dirty).filter(Boolean).length
 
   return (
@@ -111,7 +121,7 @@ export default function QuestionnairePage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-display text-lg font-bold text-navy-900">Questionnaire</h2>
-          <p className="text-sm text-slate-500">{assessment.data?.title} · {assessment.data?.customer_name || `Customer #${assessment.data?.customer_id}`}</p>
+          <p className="text-sm text-slate-500">{assessment.title} · {assessment.customer_name || `Customer #${assessment.customer_id}`}</p>
         </div>
         <div className="flex items-center gap-2">
           <Badge tone={dirtyCount ? 'coral' : 'green'}>{dirtyCount ? `${dirtyCount} unsaved` : 'All saved'}</Badge>
@@ -126,7 +136,7 @@ export default function QuestionnairePage() {
           <div className="mb-2 px-2 font-display text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Sections</div>
           <div className="space-y-1">
             {sections.map((s) => {
-              const sp = progress.data?.sections.find((x) => x.section_id === s.id)
+              const sp = progress?.sections.find((x) => x.section_id === s.id)
               const active = s.id === current?.id
               return (
                 <button key={s.id} type="button" onClick={() => setActiveSection(s.id)}
@@ -141,8 +151,8 @@ export default function QuestionnairePage() {
             })}
           </div>
           <div className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-500">
-            <div className="font-semibold text-slate-700">Overall: {progress.data?.completion_percent ?? 0}%</div>
-            <div className="mt-1">Answered {progress.data?.answered ?? 0} / {progress.data?.total ?? 0}</div>
+            <div className="font-semibold text-slate-700">Overall: {progress?.completion_percent ?? 0}%</div>
+            <div className="mt-1">Answered {progress?.answered ?? 0} / {progress?.total ?? 0}</div>
           </div>
         </Panel>
 

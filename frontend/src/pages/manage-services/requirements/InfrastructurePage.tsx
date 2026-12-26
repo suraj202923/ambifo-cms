@@ -39,10 +39,15 @@ export default function InfrastructurePage() {
 
       <Panel className="p-5">
         <h3 className="font-display text-sm font-bold text-navy-900">Organizational Readiness (Appendix B2)</h3>
+        {t.appendices.appendix_b.readiness_interpretation.length > 0 && (
+          <ul className="mt-2 list-disc pl-5 text-xs text-slate-500">
+            {t.appendices.appendix_b.readiness_interpretation.map((line, i) => <li key={i}>{line}</li>)}
+          </ul>
+        )}
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           {t.appendices.appendix_b.readiness_areas.map((area) => {
             const row = readinessByArea.get(area.id)
-            return <ReadinessRow key={area.id} name={area.name} score={row?.score ?? 0} remarks={row?.remarks ?? ''} onSave={(payload) => saveReadiness.mutate({ id: area.id, payload })} />
+            return <ReadinessRow key={`${area.id}-${row?.score ?? ''}-${row?.remarks ?? ''}`} name={area.name} score={row?.score ?? 0} remarks={row?.remarks ?? ''} onSave={(payload) => saveReadiness.mutate({ id: area.id, payload })} />
           })}
         </div>
       </Panel>
@@ -52,17 +57,22 @@ export default function InfrastructurePage() {
         <div className="mt-4 space-y-3">
           {t.appendices.appendix_c.map((req) => {
             const row = docByReq.get(req.id)
-            return <DocRow key={req.id} title={req.name} group={req.group_title} status={row?.status ?? ''} evidence={row?.evidence ?? ''} remarks={row?.remarks ?? ''} onSave={(payload) => saveDoc.mutate({ id: req.id, payload })} />
+            return <DocRow key={`${req.id}-${row?.status ?? ''}-${row?.evidence ?? ''}-${row?.remarks ?? ''}`} title={req.name} group={req.group_title} status={row?.status ?? ''} evidence={row?.evidence ?? ''} remarks={row?.remarks ?? ''} onSave={(payload) => saveDoc.mutate({ id: req.id, payload })} />
           })}
         </div>
       </Panel>
 
       <Panel className="p-5">
         <h3 className="font-display text-sm font-bold text-navy-900">Automated Discovery Checklist (Appendix D)</h3>
+        {t.appendices.appendix_d_guidelines.length > 0 && (
+          <ul className="mt-2 list-disc pl-5 text-xs text-slate-500">
+            {t.appendices.appendix_d_guidelines.map((line, i) => <li key={i}>{line}</li>)}
+          </ul>
+        )}
         <div className="mt-4 space-y-3">
           {t.appendices.appendix_d.map((item) => {
             const row = checkByTpl.get(item.id)
-            return <DocRow key={item.id} title={item.activity} group={item.purpose || 'Checklist'} status={row?.status ?? item.default_status} evidence={row?.evidence ?? ''} remarks={row?.remarks ?? ''} onSave={(payload) => saveCheck.mutate({ id: item.id, payload })} />
+            return <DocRow key={`${item.id}-${row?.status ?? ''}-${row?.evidence ?? ''}-${row?.remarks ?? ''}`} title={item.activity} group={item.purpose || 'Checklist'} status={row?.status ?? item.default_status} evidence={row?.evidence ?? ''} remarks={row?.remarks ?? ''} onSave={(payload) => saveCheck.mutate({ id: item.id, payload })} />
           })}
         </div>
       </Panel>
@@ -73,7 +83,7 @@ export default function InfrastructurePage() {
         <div className="mt-4 space-y-2">
           {t.appendices.appendix_e.map((area) => {
             const row = respByArea.get(area.id)
-            return <RespRow key={area.id} name={area.service_area} value={{ customer: !!row?.customer, ambifo: !!row?.ambifo, shared: !!row?.shared, remarks: row?.remarks ?? '' }} onSave={(payload) => saveResp.mutate({ id: area.id, payload })} />
+            return <RespRow key={`${area.id}-${!!row?.customer}-${!!row?.ambifo}-${!!row?.shared}-${row?.remarks ?? ''}`} name={area.service_area} value={{ customer: !!row?.customer, ambifo: !!row?.ambifo, shared: !!row?.shared, remarks: row?.remarks ?? '' }} onSave={(payload) => saveResp.mutate({ id: area.id, payload })} />
           })}
         </div>
       </Panel>
