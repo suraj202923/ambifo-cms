@@ -28,6 +28,11 @@ import PlansPage from './pages/manage-services/configuration/PlansPage'
 import ComparisonPage from './pages/manage-services/configuration/ComparisonPage'
 import SlaPage from './pages/manage-services/configuration/SlaPage'
 import ChangeSlaPage from './pages/manage-services/configuration/ChangeSlaPage'
+import DiscoveryPage from './pages/manage-services/requirements/DiscoveryPage'
+import QuestionnairePage from './pages/manage-services/requirements/QuestionnairePage'
+import InfrastructurePage from './pages/manage-services/requirements/InfrastructurePage'
+import WorkloadsPage from './pages/manage-services/requirements/WorkloadsPage'
+import AssignmentsPage from './pages/manage-services/requirements/AssignmentsPage'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
@@ -79,6 +84,12 @@ export default function App() {
                   <Route path="configuration/comparison" element={<ComparisonPage />} />
                   <Route path="configuration/sla" element={<SlaPage />} />
                   <Route path="configuration/change-sla" element={<ChangeSlaPage />} />
+                  <Route path="requirements/discovery" element={<DiscoveryPage />} />
+                  <Route path="requirements/questionnaire" element={<QuestionnairePage />} />
+                  <Route path="requirements/infrastructure" element={<InfrastructurePage />} />
+                  <Route path="requirements/workloads" element={<WorkloadsPage />} />
+                  <Route path="requirements/assignments" element={<AssignmentsPage />} />
+                  <Route path="requirements" element={<Navigate to="requirements/discovery" replace />} />
                 </Route>
                 <Route path="/email" element={<EmailPage />} />
                 <Route path="/documents" element={<DocumentsPage />} />

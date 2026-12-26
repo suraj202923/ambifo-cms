@@ -405,29 +405,24 @@ export const discoveryApi = {
       body: payload,
     }),
   saveResponsibility: (assessmentId: number, areaId: number, payload: { customer?: boolean; ambifo?: boolean; shared?: boolean; remarks?: string | null }) =>
-    api<DiscoveryResponsibilityAnswer>(`/api/discovery/assessments/${assessmentId}/responsibility/${areaId}`, {
+    api<DiscoveryResponsibilityAnswer>(`/api/discovery/assessments/${assessmentId}/responsibilities/${areaId}`, {
       method: 'PUT',
       body: payload,
     }),
-  saveRedFlag: (assessmentId: number, itemId: number, payload: { red_flag?: string; risk_followup?: string | null; status?: string | null; remarks?: string | null }) =>
-    api<DiscoveryRedFlagItem>(`/api/discovery/assessments/${assessmentId}/red-flags/${itemId}`, {
+  saveRedFlag: (assessmentId: number, templateId: number, payload: { status?: string | null; notes?: string | null }) =>
+    api<DiscoveryRedFlagItem>(`/api/discovery/assessments/${assessmentId}/red-flags/${templateId}`, {
       method: 'PUT',
       body: payload,
     }),
-  createRedFlag: (assessmentId: number, payload: { red_flag: string; risk_followup?: string | null; status?: string | null; remarks?: string | null }) =>
-    api<DiscoveryRedFlagItem>(`/api/discovery/assessments/${assessmentId}/red-flags`, {
-      method: 'POST',
-      body: payload,
-    }),
-  saveDeliverable: (assessmentId: number, itemId: number, payload: { deliverable?: string; description?: string | null; status?: string | null; evidence?: string | null; remarks?: string | null }) =>
-    api<DiscoveryDeliverableItem>(`/api/discovery/assessments/${assessmentId}/deliverables/${itemId}`, {
+  saveDeliverable: (assessmentId: number, templateId: number, payload: { status?: string | null; evidence?: string | null; remarks?: string | null }) =>
+    api<DiscoveryDeliverableItem>(`/api/discovery/assessments/${assessmentId}/deliverables/${templateId}`, {
       method: 'PUT',
       body: payload,
     }),
   saveSignoff: (assessmentId: number, payload: Partial<Omit<DiscoverySignoff, 'id' | 'assessment_id' | 'checklist_items'>>) =>
     api<DiscoverySignoff>(`/api/discovery/assessments/${assessmentId}/signoff`, { method: 'PUT', body: payload }),
-  saveSignoffChecklist: (assessmentId: number, checklistId: number, checked: boolean) =>
-    api<DiscoverySignoffChecklistItem>(`/api/discovery/assessments/${assessmentId}/signoff/checklist/${checklistId}`, {
+  saveSignoffChecklist: (assessmentId: number, checklistTemplateId: number, checked: boolean) =>
+    api<DiscoverySignoffChecklistItem>(`/api/discovery/assessments/${assessmentId}/signoff/checklist/${checklistTemplateId}`, {
       method: 'PUT',
       body: { checked },
     }),
