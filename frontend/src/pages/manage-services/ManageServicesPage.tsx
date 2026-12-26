@@ -39,11 +39,11 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: 'Requirements',
     items: [
-      { to: '/manage-services/requirements/discovery', label: 'Discovery', icon: ClipboardList, planned: true },
-      { to: '/manage-services/requirements/questionnaire', label: 'Questionnaire', icon: FileQuestion, planned: true },
-      { to: '/manage-services/requirements/infrastructure', label: 'Infrastructure', icon: Server, planned: true },
-      { to: '/manage-services/requirements/workloads', label: 'Workloads', icon: HardDrive, planned: true },
-      { to: '/manage-services/requirements/assignments', label: 'Assignments', icon: UserCheck, planned: true },
+      { to: '/manage-services/requirements/discovery', label: 'Discovery', icon: ClipboardList },
+      { to: '/manage-services/requirements/questionnaire', label: 'Questionnaire', icon: FileQuestion },
+      { to: '/manage-services/requirements/infrastructure', label: 'Infrastructure', icon: Server },
+      { to: '/manage-services/requirements/workloads', label: 'Workloads', icon: HardDrive },
+      { to: '/manage-services/requirements/assignments', label: 'Assignments', icon: UserCheck },
     ],
   },
   {
