@@ -723,6 +723,12 @@ function DetailsTab({ customerId, onOpenHistory }: { customerId: number; onOpenH
           <Row icon={ClipboardList} label="Discovery assessments">
             <Link to={`/manage-services/requirements/discovery?customer_id=${customerId}`} className="font-semibold text-brand-teal-dark hover:underline">Open discovery workspace</Link>
           </Row>
+          <Row icon={Activity} label="Incidents">
+            <Link to={`/manage-services/operations/incidents?customer_id=${customerId}`} className="font-semibold text-brand-teal-dark hover:underline">View customer incidents</Link>
+          </Row>
+          <Row icon={RefreshCw} label="Changes">
+            <Link to={`/manage-services/operations/changes?customer_id=${customerId}`} className="font-semibold text-brand-teal-dark hover:underline">View customer changes</Link>
+          </Row>
           <Row icon={CalendarClock} label="Next action planned">{customer.next_action_planned ?? '—'}</Row>
         </Sec>
 

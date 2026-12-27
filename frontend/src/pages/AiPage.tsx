@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { Bot, Send, Sparkles } from 'lucide-react'
 import { aiApi } from '../api'
 import { Button, Field, inputCls, PageHead, Panel, selectCls, Spinner } from '../components/ui'
@@ -113,6 +114,20 @@ export default function AiPage() {
           )}
         </Panel>
       </div>
+
+      <Panel className="scroll-fade mt-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 font-display text-sm font-bold tracking-wide text-navy-900 uppercase">
+            <Sparkles size={15} className="text-brand-teal" /> AssistOne
+          </h2>
+          <Link
+            to="/ai/assistone"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-3 py-2 font-display text-xs font-bold text-white hover:bg-navy-800"
+          >
+            Open AssistOne
+          </Link>
+        </div>
+      </Panel>
     </div>
   )
 }

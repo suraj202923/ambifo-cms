@@ -16,6 +16,7 @@ import EmailPage from './pages/EmailPage'
 import DocumentsPage from './pages/DocumentsPage'
 import DiagramsPage from './pages/DiagramsPage'
 import AiPage from './pages/AiPage'
+import AssistOnePage from './pages/AssistOnePage'
 import AdminPage from './pages/AdminPage'
 import MeetingsPage from './pages/MeetingsPage'
 import PasswordManagerPage from './pages/PasswordManagerPage'
@@ -34,6 +35,8 @@ import InfrastructurePage from './pages/manage-services/requirements/Infrastruct
 import WorkloadsPage from './pages/manage-services/requirements/WorkloadsPage'
 import AssignmentsPage from './pages/manage-services/requirements/AssignmentsPage'
 import SummaryPage from './pages/manage-services/requirements/SummaryPage'
+import IncidentsPage from './pages/manage-services/operations/IncidentsPage'
+import ChangesPage from './pages/manage-services/operations/ChangesPage'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
@@ -92,11 +95,16 @@ export default function App() {
                   <Route path="requirements/assignments" element={<AssignmentsPage />} />
                   <Route path="requirements/summary" element={<SummaryPage />} />
                   <Route path="requirements" element={<Navigate to="requirements/discovery" replace />} />
+                  <Route path="operations/incidents" element={<IncidentsPage />} />
+                  <Route path="operations/changes" element={<ChangesPage />} />
+                  <Route path="operations" element={<Navigate to="operations/incidents" replace />} />
                 </Route>
                 <Route path="/email" element={<EmailPage />} />
                 <Route path="/documents" element={<DocumentsPage />} />
                 <Route path="/diagrams" element={<DiagramsPage />} />
-                <Route path="/ai" element={<AiPage />} />
+                <Route path="/ai" element={<Navigate to="/ai/assistone" replace />} />
+                <Route path="/ai/assistone" element={<AssistOnePage />} />
+                <Route path="/ai/generate" element={<AiPage />} />
                 <Route path="/meetings" element={<MeetingsPage />} />
                 <Route path="/passwords" element={<PasswordManagerPage />} />
                 <Route path="/configuration" element={<AdminOnly><ConfigurationPage /></AdminOnly>} />

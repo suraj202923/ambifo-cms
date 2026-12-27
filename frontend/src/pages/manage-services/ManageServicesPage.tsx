@@ -49,8 +49,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: 'Service Operations',
     items: [
-      { to: '/manage-services/operations/incidents', label: 'Incidents', icon: Activity, planned: true },
-      { to: '/manage-services/operations/changes', label: 'Changes', icon: RefreshCw, planned: true },
+      { to: '/manage-services/operations/incidents', label: 'Incidents', icon: Activity },
+      { to: '/manage-services/operations/changes', label: 'Changes', icon: RefreshCw },
     ],
   },
   {
@@ -73,10 +73,10 @@ export default function ManageServicesPage() {
             </span>
             <div>
               <h1 className="font-display text-xl font-bold text-navy-900">Manage Services</h1>
-              <p className="text-sm text-slate-500">Configure the MSP catalog, plans and service matrix.</p>
+              <p className="text-sm text-slate-500">Configure the MSP catalog, discovery and service operations.</p>
             </div>
           </div>
-          <Badge tone="teal">Phases 1–2 · Configuration & SLA</Badge>
+          <Badge tone="teal">Phases 1–4 · Configuration, Discovery & Operations</Badge>
         </div>
 
         <nav className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
