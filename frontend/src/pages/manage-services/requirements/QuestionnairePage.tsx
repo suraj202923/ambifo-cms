@@ -5,7 +5,7 @@ import { CheckCircle2, Save } from 'lucide-react'
 import { discoveryApi, type DiscoveryAnswerUpdate, type DiscoveryAssessmentDetail, type DiscoveryProgress, type DiscoveryQuestion, type DiscoveryTemplate } from '../../../api/discovery'
 import { Badge, Button, EmptyState, Field, Panel, Spinner, inputCls, selectCls } from '../../../components/ui'
 import { useToast } from '../../../components/ToastProvider'
-import { getSelectedAssessmentId } from './discoveryState'
+import { getSelectedAssessmentId, useCanEditDiscovery } from './discoveryState'
 
 const STATUSES = ['Answered', 'Partial', 'Unknown', 'N/A'] as const
 
@@ -29,6 +29,7 @@ function buildDrafts(answers: DiscoveryAssessmentDetail['answers']): Draft {
 
 export default function QuestionnairePage() {
   const assessmentId = getSelectedAssessmentId()
+  const canEdit = useCanEditDiscovery()
   const template = useQuery({ queryKey: ['discovery', 'template'], queryFn: discoveryApi.template })
   const assessment = useQuery({
     queryKey: ['discovery', 'assessment', assessmentId],
@@ -54,15 +55,17 @@ export default function QuestionnairePage() {
       template={template.data!}
       assessment={assessment.data!}
       progress={progress.data}
+      canEdit={canEdit}
     />
   )
 }
 
-function QuestionnaireWorkspace({ assessmentId, template, assessment, progress }: {
+function QuestionnaireWorkspace({ assessmentId, template, assessment, progress, canEdit }: {
   assessmentId: number
   template: DiscoveryTemplate
   assessment: DiscoveryAssessmentDetail
   progress: DiscoveryProgress | undefined
+  canEdit: boolean
 }) {
   const qc = useQueryClient()
   const { showToast } = useToast()
@@ -148,8 +151,9 @@ function QuestionnaireWorkspace({ assessmentId, template, assessment, progress }
           <p className="text-sm text-slate-500">{assessment.title} · {assessment.customer_name || `Customer #${assessment.customer_id}`}</p>
         </div>
         <div className="flex items-center gap-2">
+          {!canEdit && <Badge tone="coral">Read-only · admin required</Badge>}
           <Badge tone={dirtyCount ? 'coral' : 'green'}>{dirtyCount ? `${dirtyCount} unsaved` : 'All saved'}</Badge>
-          <Button variant="secondary" onClick={() => saveAll.mutate()} disabled={saveAll.isPending || dirtyCount === 0}>
+          <Button variant="secondary" onClick={() => saveAll.mutate()} disabled={!canEdit || saveAll.isPending || dirtyCount === 0}>
             <Save size={15} /> {saveAll.isPending ? 'Saving...' : 'Save section changes'}
           </Button>
         </div>
@@ -202,11 +206,11 @@ function QuestionnaireWorkspace({ assessmentId, template, assessment, progress }
                       {q.options?.length > 0 && <p className="mt-1 text-xs text-slate-400">Options: {q.options.join(' · ')}</p>}
                     </div>
                     <div className="flex items-center gap-2">
-                      <select className={`${selectCls} w-36`} value={(d.status as string) ?? ''} onChange={(e) => setField(q.id, { status: (e.target.value || null) as any })}>
+                      <select className={`${selectCls} w-36`} value={(d.status as string) ?? ''} disabled={!canEdit} onChange={(e) => setField(q.id, { status: (e.target.value || null) as any })}>
                         <option value="">Status</option>
                         {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                       </select>
-                      <Button variant="ghost" className="px-2" onClick={() => saveOne.mutate({ questionId: q.id, payload: drafts[q.id] ?? {} })} disabled={saveOne.isPending || !isDirty} title="Save this answer">
+                      <Button variant="ghost" className="px-2" onClick={() => saveOne.mutate({ questionId: q.id, payload: drafts[q.id] ?? {} })} disabled={!canEdit || saveOne.isPending || !isDirty} title="Save this answer">
                         <Save size={15} />
                       </Button>
                     </div>
@@ -214,23 +218,23 @@ function QuestionnaireWorkspace({ assessmentId, template, assessment, progress }
                   <div className="mt-3 grid gap-3 md:grid-cols-2">
                     <Field label="Answer">
                       {q.options?.length > 0 ? (
-                        <select className={selectCls} value={d.answer ?? ''} onChange={(e) => setField(q.id, { answer: e.target.value })}>
+                        <select className={selectCls} value={d.answer ?? ''} disabled={!canEdit} onChange={(e) => setField(q.id, { answer: e.target.value })}>
                           <option value="">Select / type below</option>
                           {q.options.map((o) => <option key={o} value={o}>{o}</option>)}
                         </select>
                       ) : (
-                        <textarea className={`${inputCls} min-h-[72px]`} value={d.answer ?? ''} onChange={(e) => setField(q.id, { answer: e.target.value })} placeholder="Customer response" />
+                        <textarea className={`${inputCls} min-h-[72px]`} value={d.answer ?? ''} disabled={!canEdit} onChange={(e) => setField(q.id, { answer: e.target.value })} placeholder="Customer response" />
                       )}
                     </Field>
                     <div className="grid gap-3 sm:grid-cols-2">
-                      <Field label="Source"><input className={inputCls} value={d.source ?? ''} onChange={(e) => setField(q.id, { source: e.target.value })} placeholder="Customer / doc / discovery / tool" /></Field>
-                      <Field label="Validation owner"><input className={inputCls} value={d.validation_owner ?? ''} onChange={(e) => setField(q.id, { validation_owner: e.target.value })} /></Field>
-                      <Field label="Evidence / attachment"><input className={inputCls} value={d.evidence_attachment ?? ''} onChange={(e) => setField(q.id, { evidence_attachment: e.target.value })} placeholder="Link or reference" /></Field>
-                      <Field label="Last updated"><input className={inputCls} value={d.last_updated ?? ''} onChange={(e) => setField(q.id, { last_updated: e.target.value })} placeholder="YYYY-MM-DD / note" /></Field>
+                      <Field label="Source"><input className={inputCls} value={d.source ?? ''} disabled={!canEdit} onChange={(e) => setField(q.id, { source: e.target.value })} placeholder="Customer / doc / discovery / tool" /></Field>
+                      <Field label="Validation owner"><input className={inputCls} value={d.validation_owner ?? ''} disabled={!canEdit} onChange={(e) => setField(q.id, { validation_owner: e.target.value })} /></Field>
+                      <Field label="Evidence / attachment"><input className={inputCls} value={d.evidence_attachment ?? ''} disabled={!canEdit} onChange={(e) => setField(q.id, { evidence_attachment: e.target.value })} placeholder="Link or reference" /></Field>
+                      <Field label="Last updated"><input className={inputCls} value={d.last_updated ?? ''} disabled={!canEdit} onChange={(e) => setField(q.id, { last_updated: e.target.value })} placeholder="YYYY-MM-DD / note" /></Field>
                     </div>
                   </div>
                   <div className="mt-3">
-                    <Field label="Remarks"><input className={inputCls} value={d.remarks ?? ''} onChange={(e) => setField(q.id, { remarks: e.target.value })} placeholder="Clarifications / follow-up" /></Field>
+                    <Field label="Remarks"><input className={inputCls} value={d.remarks ?? ''} disabled={!canEdit} onChange={(e) => setField(q.id, { remarks: e.target.value })} placeholder="Clarifications / follow-up" /></Field>
                   </div>
                 </div>
               )

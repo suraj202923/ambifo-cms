@@ -3,10 +3,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Plus, Save, Trash2 } from 'lucide-react'
 import { discoveryApi, type DiscoveryWorkload, type DiscoveryWorkloadPayload, type DiscoveryWorkloadScore } from '../../../api/discovery'
-import { Button, EmptyState, Field, Panel, Spinner, inputCls, selectCls } from '../../../components/ui'
+import { Badge, Button, EmptyState, Field, Panel, Spinner, inputCls, selectCls } from '../../../components/ui'
 import ConfirmDialog from '../../../components/manage-services/ConfirmDialog'
 import { useToast } from '../../../components/ToastProvider'
-import { getSelectedAssessmentId } from './discoveryState'
+import { getSelectedAssessmentId, useCanEditDiscovery } from './discoveryState'
 
 const EMPTY: DiscoveryWorkloadPayload = {
   workload_id: '', application_name: '', business_owner: '', technical_owner: '', business_criticality: 'Tier 2',
@@ -19,6 +19,7 @@ const EMPTY: DiscoveryWorkloadPayload = {
 export default function WorkloadsPage() {
   const qc = useQueryClient()
   const { showToast } = useToast()
+  const canEdit = useCanEditDiscovery()
   const assessmentId = getSelectedAssessmentId()
   const [draft, setDraft] = useState<DiscoveryWorkloadPayload>(EMPTY)
   const [deleteTarget, setDeleteTarget] = useState<DiscoveryWorkload | null>(null)
@@ -54,19 +55,22 @@ export default function WorkloadsPage() {
 
   if (!assessmentId) return <div className="space-y-3"><EmptyState message="Select a discovery assessment first." /><div className="text-center"><Link to="/manage-services/requirements/discovery" className="text-brand-teal-dark underline">Go to Discovery</Link></div></div>
   if (assessment.isLoading || template.isLoading) return <Spinner label="Loading workloads..." />
-  if (assessment.error) return <EmptyState message={assessment.error.message} />
+  if (template.error || assessment.error) return <EmptyState message={(template.error || assessment.error)?.message ?? 'Failed to load.'} />
 
   const workloads = assessment.data?.workloads ?? []
   const criteria = template.data?.appendices.appendix_b.criteria ?? []
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="font-display text-lg font-bold text-navy-900">Workloads & Scoring</h2>
-        <p className="text-sm text-slate-500">Appendix A inventory + Appendix B prioritization for {assessment.data?.title}.</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-bold text-navy-900">Workloads & Scoring</h2>
+          <p className="text-sm text-slate-500">Appendix A inventory + Appendix B prioritization for {assessment.data?.title}.</p>
+        </div>
+        {!canEdit && <Badge tone="coral">Read-only · admin required</Badge>}
       </div>
 
-      <Panel className="p-5">
+      {canEdit && <Panel className="p-5">
         <div className="mb-4 flex items-center justify-between gap-3">
           <h3 className="font-display text-sm font-bold text-navy-900">Add workload</h3>
           <Button onClick={() => create.mutate()} disabled={create.isPending || !draft.application_name?.trim()}><Plus size={15} /> {create.isPending ? 'Adding...' : 'Add workload'}</Button>
@@ -96,10 +100,10 @@ export default function WorkloadsPage() {
           <Field label="Network requirements"><input className={inputCls} value={draft.network_requirements ?? ''} onChange={(e) => setDraft((d) => ({ ...d, network_requirements: e.target.value }))} /></Field>
           <Field label="Remarks"><input className={inputCls} value={draft.remarks ?? ''} onChange={(e) => setDraft((d) => ({ ...d, remarks: e.target.value }))} /></Field>
         </div>
-      </Panel>
+      </Panel>}
 
       {workloads.length === 0 ? <EmptyState message="No workloads captured yet." /> : workloads.map((w) => (
-        <WorkloadCard key={`${w.id}-${w.application_name}-${w.workload_id}-${w.business_criticality}-${w.business_owner}-${w.technical_owner}-${w.migration_strategy}-${w.rto}-${w.rpo}-${w.hosting_location}-${w.target_environment}-${w.remarks}`} workload={w} scores={(assessment.data?.workload_scores ?? []).filter((s) => s.workload_id === w.id)} criteria={criteria} onSave={(payload) => update.mutate({ id: w.id, payload })} onDelete={() => setDeleteTarget(w)} onScore={(criterionId, score) => saveScore.mutate({ workloadId: w.id, criterionId, score })} saving={update.isPending} />
+        <WorkloadCard key={`${w.id}-${w.application_name}-${w.workload_id}-${w.business_criticality}-${w.business_owner}-${w.technical_owner}-${w.migration_strategy}-${w.rto}-${w.rpo}-${w.hosting_location}-${w.target_environment}-${w.remarks}`} workload={w} scores={(assessment.data?.workload_scores ?? []).filter((s) => s.workload_id === w.id)} criteria={criteria} canEdit={canEdit} onSave={(payload) => update.mutate({ id: w.id, payload })} onDelete={() => setDeleteTarget(w)} onScore={(criterionId, score) => saveScore.mutate({ workloadId: w.id, criterionId, score })} saving={update.isPending} />
       ))}
 
       <ConfirmDialog open={!!deleteTarget} title="Delete workload" message={deleteTarget ? `Delete workload "${deleteTarget.application_name || deleteTarget.workload_id || deleteTarget.id}"?` : ''} confirmLabel="Delete workload" busy={remove.isPending} onCancel={() => setDeleteTarget(null)} onConfirm={() => deleteTarget && remove.mutate(deleteTarget.id)} />
@@ -107,7 +111,7 @@ export default function WorkloadsPage() {
   )
 }
 
-function WorkloadCard({ workload, scores, criteria, onSave, onDelete, onScore, saving }: { workload: DiscoveryWorkload; scores: DiscoveryWorkloadScore[]; criteria: { id: number; name: string; weight: number; scoring_guidance: string | null }[]; onSave: (p: DiscoveryWorkloadPayload) => void; onDelete: () => void; onScore: (criterionId: number, score: number) => void; saving: boolean }) {
+function WorkloadCard({ workload, scores, criteria, canEdit, onSave, onDelete, onScore, saving }: { workload: DiscoveryWorkload; scores: DiscoveryWorkloadScore[]; criteria: { id: number; name: string; weight: number; scoring_guidance: string | null }[]; canEdit: boolean; onSave: (p: DiscoveryWorkloadPayload) => void; onDelete: () => void; onScore: (criterionId: number, score: number) => void; saving: boolean }) {
   const [local, setLocal] = useState<DiscoveryWorkloadPayload>({
     workload_id: workload.workload_id, application_name: workload.application_name, business_owner: workload.business_owner,
     technical_owner: workload.technical_owner, business_criticality: workload.business_criticality, migration_strategy: workload.migration_strategy,
@@ -121,18 +125,18 @@ function WorkloadCard({ workload, scores, criteria, onSave, onDelete, onScore, s
           <div className="font-display text-sm font-bold text-navy-900">{workload.application_name || 'Untitled workload'}</div>
           <div className="text-xs text-slate-500">{workload.workload_id || `#${workload.id}`} · {workload.business_criticality || 'Unclassified'} · weighted score <span className="font-semibold text-brand-teal-dark">{workload.weighted_score.toFixed(2)}</span></div>
         </div>
-        <div className="flex gap-2">
+        {canEdit && <div className="flex gap-2">
           <Button variant="secondary" onClick={() => onSave(local)} disabled={saving}><Save size={14} /> Save</Button>
           <Button variant="ghost" onClick={onDelete} className="text-red-600 hover:bg-red-50"><Trash2 size={14} /></Button>
-        </div>
+        </div>}
       </div>
       <div className="mt-4 grid gap-3 md:grid-cols-4">
         {([['application_name','Application'],['workload_id','Workload ID'],['business_owner','Business owner'],['technical_owner','Technical owner'],['hosting_location','Hosting'],['target_environment','Target env'],['rto','RTO'],['rpo','RPO']] as const).map(([k,l]) => (
-          <Field key={k} label={l}><input className={inputCls} value={(local as any)[k] ?? ''} onChange={(e) => setLocal((d) => ({ ...d, [k]: e.target.value }))} /></Field>
+          <Field key={k} label={l}><input className={inputCls} disabled={!canEdit} value={(local as any)[k] ?? ''} onChange={(e) => setLocal((d) => ({ ...d, [k]: e.target.value }))} /></Field>
         ))}
-        <Field label="Criticality"><select className={selectCls} value={local.business_criticality ?? ''} onChange={(e) => setLocal((d) => ({ ...d, business_criticality: e.target.value }))}>{['Tier 0','Tier 1','Tier 2','Tier 3'].map((t)=><option key={t} value={t}>{t}</option>)}</select></Field>
-        <Field label="Migration strategy"><select className={selectCls} value={local.migration_strategy ?? ''} onChange={(e) => setLocal((d) => ({ ...d, migration_strategy: e.target.value }))}>{['Rehost','Replatform','Refactor','Repurchase','Retain','Retire'].map((t)=><option key={t} value={t}>{t}</option>)}</select></Field>
-        <Field label="Remarks"><input className={inputCls} value={local.remarks ?? ''} onChange={(e) => setLocal((d) => ({ ...d, remarks: e.target.value }))} /></Field>
+        <Field label="Criticality"><select className={selectCls} disabled={!canEdit} value={local.business_criticality ?? ''} onChange={(e) => setLocal((d) => ({ ...d, business_criticality: e.target.value }))}>{['Tier 0','Tier 1','Tier 2','Tier 3'].map((t)=><option key={t} value={t}>{t}</option>)}</select></Field>
+        <Field label="Migration strategy"><select className={selectCls} disabled={!canEdit} value={local.migration_strategy ?? ''} onChange={(e) => setLocal((d) => ({ ...d, migration_strategy: e.target.value }))}>{['Rehost','Replatform','Refactor','Repurchase','Retain','Retire'].map((t)=><option key={t} value={t}>{t}</option>)}</select></Field>
+        <Field label="Remarks"><input className={inputCls} disabled={!canEdit} value={local.remarks ?? ''} onChange={(e) => setLocal((d) => ({ ...d, remarks: e.target.value }))} /></Field>
       </div>
       {criteria.length > 0 && (
         <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -143,7 +147,7 @@ function WorkloadCard({ workload, scores, criteria, onSave, onDelete, onScore, s
               return (
                 <label key={c.id} className="block">
                   <div className="mb-1 text-xs font-semibold text-slate-700">{c.name} <span className="text-slate-400">({Math.round(c.weight * 100)}%)</span>{val > 0 && val <= 2 && <span className="ml-1 text-red-600">Low</span>}</div>
-                  <select className={selectCls} value={val || ''} onChange={(e) => onScore(c.id, Number(e.target.value))}>
+                  <select className={selectCls} disabled={!canEdit} value={val || ''} onChange={(e) => onScore(c.id, Number(e.target.value))}>
                     <option value="">Score</option>
                     {[1,2,3,4,5].map((n) => <option key={n} value={n}>{n}</option>)}
                   </select>

@@ -9,7 +9,7 @@ import ConfirmDialog from '../../../components/manage-services/ConfirmDialog'
 import DataTable, { type DataTableColumn } from '../../../components/manage-services/DataTable'
 import Drawer from '../../../components/manage-services/Drawer'
 import { useToast } from '../../../components/ToastProvider'
-import { getSelectedAssessmentId, setSelectedAssessmentId } from './discoveryState'
+import { getSelectedAssessmentId, setSelectedAssessmentId, useCanEditDiscovery } from './discoveryState'
 
 const EMPTY: DiscoveryAssessmentCreate = { customer_id: 0, title: '', owner: '', notes: '' }
 
@@ -22,6 +22,7 @@ function fmtDate(v: string | null | undefined) {
 export default function DiscoveryPage() {
   const qc = useQueryClient()
   const { showToast } = useToast()
+  const canEdit = useCanEditDiscovery()
   const [params] = useSearchParams()
   const customerIdParam = Number(params.get('customer_id'))
   const customerId = Number.isFinite(customerIdParam) && customerIdParam > 0 ? customerIdParam : undefined
@@ -102,16 +103,16 @@ export default function DiscoveryPage() {
     { key: 'status', header: 'Status', render: (row) => <Badge tone={row.status === 'approved' ? 'green' : row.status === 'completed' ? 'cyan' : 'teal'}>{row.status}</Badge> },
     { key: 'owner', header: 'Owner', render: (row) => <span className="text-slate-600">{row.owner || '-'}</span> },
     { key: 'updated', header: 'Updated', render: (row) => <span className="text-slate-500">{fmtDate(row.updated_at)}</span> },
-    {
+    ...(canEdit ? [{
       key: 'actions',
       header: '',
       className: 'w-20 text-right',
-      render: (row) => (
+      render: (row: DiscoveryAssessment) => (
         <button type="button" onClick={() => setDeleteTarget(row)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" title="Delete">
           <Trash2 size={15} />
         </button>
       ),
-    },
+    }] : []),
   ]
 
   const openCreate = () => {
@@ -125,7 +126,9 @@ export default function DiscoveryPage() {
       <PageHead
         title="Discovery Workspace"
         subtitle={customerId ? `Cloud requirement gathering assessments for customer #${customerId}.` : 'Create and manage cloud requirement gathering assessments per customer.'}
-        actions={<Button onClick={openCreate}><Plus size={15} /> New assessment</Button>}
+        actions={canEdit
+          ? <Button onClick={openCreate}><Plus size={15} /> New assessment</Button>
+          : <Badge tone="coral">Read-only · admin required</Badge>}
       />
 
       <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">

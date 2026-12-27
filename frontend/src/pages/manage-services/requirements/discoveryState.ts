@@ -1,4 +1,11 @@
+import { useAuth } from '../../../auth'
+
 const KEY = 'ambifo.discovery.assessmentId'
+
+export function useCanEditDiscovery(): boolean {
+  const { user } = useAuth()
+  return !!user?.is_admin
+}
 
 export function getSelectedAssessmentId(): number | null {
   const raw = localStorage.getItem(KEY)
