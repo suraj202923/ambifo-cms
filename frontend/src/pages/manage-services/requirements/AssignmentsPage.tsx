@@ -123,7 +123,7 @@ function SignoffPanel({ template, assessment, canEdit, onSave, onToggle, saving 
           <div className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-400">Customer confirmation</div>
           <div className="grid gap-3">
             {([['customer_name','Customer name'],['authorized_representative','Authorized representative'],['designation','Designation'],['customer_date','Date'],['customer_signature','Signature']] as const).map(([k,l]) => (
-              <Field key={k} label={l}><input className={inputCls} value={form[k] ?? ''} onChange={(e)=>setForm((c:any)=>({ ...c, [k]: e.target.value }))} /></Field>
+              <Field key={k} label={l}><input className={inputCls} disabled={!canEdit} value={form[k] ?? ''} onChange={(e)=>setForm((c:any)=>({ ...c, [k]: e.target.value }))} /></Field>
             ))}
           </div>
         </div>
@@ -131,10 +131,10 @@ function SignoffPanel({ template, assessment, canEdit, onSave, onToggle, saving 
           <div className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-400">Ambifo confirmation</div>
           <div className="grid gap-3">
             {([['engagement_owner','Engagement owner'],['technical_reviewer','Technical reviewer'],['ambifo_date','Date'],['ambifo_signature','Signature']] as const).map(([k,l]) => (
-              <Field key={k} label={l}><input className={inputCls} value={form[k] ?? ''} onChange={(e)=>setForm((c:any)=>({ ...c, [k]: e.target.value }))} /></Field>
+              <Field key={k} label={l}><input className={inputCls} disabled={!canEdit} value={form[k] ?? ''} onChange={(e)=>setForm((c:any)=>({ ...c, [k]: e.target.value }))} /></Field>
             ))}
             <Field label="Document status">
-              <select className={selectCls} value={form.document_status ?? 'Draft'} onChange={(e)=>setForm((c:any)=>({ ...c, document_status: e.target.value }))}>
+              <select className={selectCls} disabled={!canEdit} value={form.document_status ?? 'Draft'} onChange={(e)=>setForm((c:any)=>({ ...c, document_status: e.target.value }))}>
                 {(template.signoff.document_status || ['Draft','Under Review','Approved']).map((s:string)=><option key={s} value={s}>{s}</option>)}
               </select>
             </Field>
@@ -148,7 +148,7 @@ function SignoffPanel({ template, assessment, canEdit, onSave, onToggle, saving 
             const row = checks.get(item.id)
             return (
               <label key={item.id} className="flex items-start gap-2 text-sm text-slate-700">
-                <input type="checkbox" className="mt-1" checked={!!row?.checked} onChange={(e)=>onToggle(item.id, e.target.checked)} />
+                <input type="checkbox" className="mt-1" disabled={!canEdit} checked={!!row?.checked} onChange={(e)=>onToggle(item.id, e.target.checked)} />
                 <span>{item.label}</span>
               </label>
             )
@@ -157,7 +157,7 @@ function SignoffPanel({ template, assessment, canEdit, onSave, onToggle, saving 
       </div>
       <div className="mt-4">
         <Field label="Important note">
-          <textarea className={`${inputCls} min-h-[80px]`} value={form.important_note ?? ''} onChange={(e)=>setForm((c:any)=>({ ...c, important_note: e.target.value }))} />
+          <textarea className={`${inputCls} min-h-[80px]`} disabled={!canEdit} value={form.important_note ?? ''} onChange={(e)=>setForm((c:any)=>({ ...c, important_note: e.target.value }))} />
         </Field>
       </div>
     </Panel>
