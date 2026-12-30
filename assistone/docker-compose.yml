@@ -1,0 +1,47 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: assistone
+      POSTGRES_PASSWORD: ${ASSISTONE_DB_PASSWORD:?set ASSISTONE_DB_PASSWORD}
+      POSTGRES_DB: assistone
+    volumes:
+      - assistone_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U assistone -d assistone"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      ASSISTONE_ENV: local
+      ASSISTONE_DATABASE_URL: postgresql+psycopg2://assistone:${ASSISTONE_DB_PASSWORD}@db:5432/assistone
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    restart: unless-stopped
+
+  worker:
+    build: .
+    env_file: .env
+    environment:
+      ASSISTONE_ENV: local
+      ASSISTONE_DATABASE_URL: postgresql+psycopg2://assistone:${ASSISTONE_DB_PASSWORD}@db:5432/assistone
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+    command: python -m app.worker.main
+    restart: unless-stopped
+
+volumes:
+  assistone_pgdata:

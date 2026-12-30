@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AssistOne - Microsoft connection</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 760px; color: #0f172a; }
+    h1 { font-size: 1.4rem; }
+    .card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 1rem 1.25rem; margin: 1rem 0; }
+    .row { display: flex; gap: 0.5rem; align-items: center; margin: 0.5rem 0; flex-wrap: wrap; }
+    input { flex: 1; min-width: 260px; padding: 0.5rem; border: 1px solid #cbd5e1; border-radius: 6px; }
+    textarea { width: 100%; min-height: 3rem; padding: 0.5rem; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; }
+    .segment { border-top: 1px solid #e2e8f0; padding: 0.6rem 0; }
+    .segment input { flex: 0 0 12rem; min-width: 0; }
+    button { padding: 0.5rem 0.9rem; border: 0; border-radius: 6px; background: #0f172a; color: #fff; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    code { background: #f1f5f9; padding: 0.1rem 0.3rem; border-radius: 4px; }
+    .badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.85rem; }
+    .ok { background: #dcfce7; color: #166534; }
+    .off { background: #fee2e2; color: #991b1b; }
+    #message { color: #991b1b; min-height: 1.2rem; }
+  </style>
+</head>
+<body>
+  <h1>AssistOne - Microsoft connection</h1>
+  <p>Least-privilege delegated permissions only. No bot, no audio capture, no mailbox write access.</p>
+  <p>Capture notice: AssistOne reads post-meeting Microsoft Teams transcripts only after you acknowledge this notice and only for meetings where transcription was enabled by the meeting organizer. No hidden recording or automated meeting join occurs.</p>
+
+  <div class="card">
+    <div class="row">
+      <input id="token" type="password" placeholder="CRM service JWT (Bearer)" autocomplete="off" />
+      <button id="refresh" type="button">Check status</button>
+    </div>
+    <div id="message"></div>
+    <p>Status: <span id="status" class="badge off">Unknown</span></p>
+    <p>Connected account: <code id="email">-</code></p>
+    <p>Requested permissions: <code id="requested">-</code></p>
+    <p>Missing permissions: <code id="missing">-</code></p>
+    <p>Tenant policy preflight: <code id="preflight">Not tested</code></p>
+    <div class="row">
+      <button id="connect" type="button">Connect Microsoft account</button>
+      <button id="sync" type="button">Sync calendar</button>
+      <button id="disconnect" type="button">Disconnect</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Discovered meetings</h2>
+    <ul id="meetings"></ul>
+  </div>
+
+  <div class="card" id="review-card" hidden>
+    <h2>Transcript review</h2>
+    <p id="review-meta"></p>
+    <div class="row">
+      <label for="language">Language tag</label>
+      <input id="language" type="text" value="und" />
+    </div>
+    <div id="segments"></div>
+    <div class="row">
+      <button id="save-review" type="button">Save corrections</button>
+    </div>
+  </div>
+
+  <script>
+    const tokenInput = document.getElementById("token");
+    const message = document.getElementById("message");
+    const statusBadge = document.getElementById("status");
+    const emailEl = document.getElementById("email");
+    const requestedEl = document.getElementById("requested");
+    const missingEl = document.getElementById("missing");
+    const preflightEl = document.getElementById("preflight");
+    const meetingsEl = document.getElementById("meetings");
+    const reviewCard = document.getElementById("review-card");
+    const reviewMeta = document.getElementById("review-meta");
+    const languageInput = document.getElementById("language");
+    const segmentsEl = document.getElementById("segments");
+    let reviewMeetingId = null;
+
+    function authHeaders() {
+      const token = tokenInput.value.trim();
+      if (!token) throw new Error("Enter a CRM service JWT first");
+      return { Authorization: "Bearer " + token };
+    }
+
+    function fail(err) {
+      message.textContent = err.message || String(err);
+    }
+
+    async function request(path, options = {}) {
+      const response = await fetch(path, { ...options, headers: { ...authHeaders(), ...(options.headers || {}) } });
+      if (!response.ok) {
+        let code = "HTTP_" + response.status;
+        try { code = (await response.json()).error.code || code; } catch (_) {}
+        throw new Error(code);
+      }
+      return response.json();
+    }
+
+    async function openReview(meetingId) {
+      message.textContent = "";
+      try {
+        const data = await request(`/api/v1/meetings/${meetingId}/transcript`);
+        reviewMeetingId = meetingId;
+        reviewCard.hidden = false;
+        languageInput.value = data.language || "und";
+        reviewMeta.textContent = `Status: ${data.review_status} · Provider: ${data.provider_ref} · Format: ${data.content_format} · Speaker attribution: ${data.speaker_attributed ? "source" : "none"}`;
+        segmentsEl.innerHTML = "";
+        data.segments.forEach((seg) => {
+          const div = document.createElement("div");
+          div.className = "segment";
+          div.dataset.seq = seg.seq;
+          const row = document.createElement("div");
+          row.className = "row";
+          const speaker = document.createElement("input");
+          speaker.type = "text";
+          speaker.value = seg.speaker_label;
+          speaker.dataset.field = "speaker_label";
+          speaker.placeholder = "Speaker label";
+          const stamp = document.createElement("code");
+          stamp.textContent = seg.start_ms === null ? `(no timestamp) · ${seg.speaker_confidence}` : `${seg.start_ms}-${seg.end_ms ?? "?"} ms · ${seg.speaker_confidence}`;
+          row.appendChild(speaker);
+          row.appendChild(stamp);
+          const text = document.createElement("textarea");
+          text.value = seg.text;
+          text.dataset.field = "text";
+          div.appendChild(row);
+          div.appendChild(text);
+          segmentsEl.appendChild(div);
+        });
+      } catch (err) { fail(err); }
+    }
+
+    async function refresh() {
+      message.textContent = "";
+      try {
+        const status = await request("/api/v1/connections/microsoft/status");
+        statusBadge.textContent = status.connected ? "Connected" : status.status;
+        statusBadge.className = "badge " + (status.connected ? "ok" : "off");
+        emailEl.textContent = status.email || "-";
+        requestedEl.textContent = status.requested_scopes.join(", ");
+        missingEl.textContent = status.missing_scopes.join(", ") || "none";
+        preflightEl.textContent = status.tenant_policy_preflight;
+        const meetings = await request("/api/v1/meetings");
+        meetingsEl.innerHTML = "";
+        meetings.forEach((m) => {
+          const li = document.createElement("li");
+          li.textContent = `${m.subject || "(no subject)"} - ${m.status}${m.blocked_code ? " (" + m.blocked_code + ")" : ""} · consent: ${m.consent_acknowledged ? "acknowledged" : "required"}`;
+          if (!m.consent_acknowledged) {
+            const consentBtn = document.createElement("button");
+            consentBtn.type = "button";
+            consentBtn.textContent = "Acknowledge notice";
+            consentBtn.addEventListener("click", async () => {
+              try {
+                await request(`/api/v1/meetings/${m.id}/consent`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ acknowledged: true }),
+                });
+                await refresh();
+              } catch (err) { fail(err); }
+            });
+            li.appendChild(consentBtn);
+          }
+          if (["ELIGIBILITY_CHECK", "AWAITING_TRANSCRIPT", "CAPTURE_FAILED"].includes(m.status)) {
+            const captureBtn = document.createElement("button");
+            captureBtn.type = "button";
+            captureBtn.textContent = "Capture now";
+            captureBtn.addEventListener("click", async () => {
+              try {
+                const result = await request(`/api/v1/meetings/${m.id}/capture`, { method: "POST" });
+                message.textContent = `Capture: ${result.outcome} (${result.status})`;
+                await refresh();
+              } catch (err) { fail(err); }
+            });
+            li.appendChild(captureBtn);
+          }
+          if (["CAPTURE_BLOCKED", "CAPTURE_FAILED"].includes(m.status)) {
+            const retryBtn = document.createElement("button");
+            retryBtn.type = "button";
+            retryBtn.textContent = "Retry";
+            retryBtn.addEventListener("click", async () => {
+              try {
+                await request(`/api/v1/meetings/${m.id}/retry`, { method: "POST" });
+                await refresh();
+              } catch (err) { fail(err); }
+            });
+            li.appendChild(retryBtn);
+          }
+          if (m.transcript_ready) {
+            const reviewBtn = document.createElement("button");
+            reviewBtn.type = "button";
+            reviewBtn.textContent = "Review transcript";
+            reviewBtn.addEventListener("click", async () => {
+              try {
+                await openReview(m.id);
+              } catch (err) { fail(err); }
+            });
+            li.appendChild(reviewBtn);
+          }
+          meetingsEl.appendChild(li);
+        });
+      } catch (err) {
+        fail(err);
+      }
+    }
+
+    document.getElementById("save-review").addEventListener("click", async () => {
+      try {
+        if (!reviewMeetingId) return;
+        const segments = Array.from(segmentsEl.querySelectorAll(".segment")).map((div) => {
+          const payload = { seq: Number(div.dataset.seq) };
+          const speaker = div.querySelector('[data-field="speaker_label"]').value.trim();
+          const text = div.querySelector('[data-field="text"]').value.trim();
+          if (speaker) payload.speaker_label = speaker;
+          if (text) payload.text = text;
+          return payload;
+        });
+        const result = await request(`/api/v1/meetings/${reviewMeetingId}/transcript/review`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ language: languageInput.value.trim() || "und", segments }),
+        });
+        await refresh();
+        await openReview(reviewMeetingId);
+        message.textContent = `Review saved: ${result.corrected_seqs.length} corrected segment(s).`;
+      } catch (err) { fail(err); }
+    });
+
+    document.getElementById("refresh").addEventListener("click", refresh);
+    document.getElementById("connect").addEventListener("click", async () => {
+      try {
+        const data = await request("/api/v1/connections/microsoft/auth-url");
+        window.location.href = data.authorization_url;
+      } catch (err) { fail(err); }
+    });
+    document.getElementById("sync").addEventListener("click", async () => {
+      try {
+        const result = await request("/api/v1/connections/microsoft/sync", { method: "POST" });
+        message.textContent = `Synced: ${result.created} created, ${result.updated} updated, ${result.ignored} ignored`;
+        await refresh();
+      } catch (err) { fail(err); }
+    });
+    document.getElementById("disconnect").addEventListener("click", async () => {
+      try {
+        await request("/api/v1/connections/microsoft/disconnect", { method: "POST" });
+        await refresh();
+      } catch (err) { fail(err); }
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("connected") === "1") message.style.color = "#166534";
+    if (params.get("connected") === "1") message.textContent = "Microsoft account connected.";
+    if (params.get("error")) fail(new Error(params.get("error")));
+  </script>
+</body>
+</html>

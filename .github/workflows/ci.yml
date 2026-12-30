@@ -57,3 +57,38 @@ jobs:
         run: cd frontend && npm ci
       - name: Build
         run: cd frontend && npm run build
+
+  assistone-foundation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: |
+          cd assistone
+          python -m venv .venv
+          source .venv/bin/activate
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+      - name: Lint
+        run: |
+          cd assistone
+          source .venv/bin/activate
+          ruff check .
+      - name: Unit, schema and migration tests
+        run: |
+          cd assistone
+          source .venv/bin/activate
+          python -m unittest discover -s tests -t . -v
+      - name: License scan
+        run: |
+          cd assistone
+          source .venv/bin/activate
+          python scripts/license_scan.py
+      - name: Secret scan
+        run: |
+          cd assistone
+          source .venv/bin/activate
+          python scripts/secret_scan.py

@@ -1,0 +1,256 @@
+from typing import Any
+from uuid import UUID
+
+import httpx
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import Settings, get_settings
+from ..database import get_db
+from ..errors import AssistOneError
+from ..models import (
+    CrmMeetingLink,
+    Meeting,
+    MeetingParticipant,
+    Transcript,
+    TranscriptSegment,
+    UsersRef,
+)
+from ..security.service_auth import ServicePrincipal, get_service_principal
+from ..services.capture import acknowledge_consent, attempt_capture, retry_capture
+from ..services.connections import _audit
+from ..services.http import get_http_client
+from ..services.transcript_review import apply_transcript_review
+
+router = APIRouter(prefix="/api/v1")
+
+
+class ConsentRequest(BaseModel):
+    acknowledged: bool = False
+    notice_version: str | None = None
+
+
+class SegmentCorrection(BaseModel):
+    seq: int
+    speaker_label: str | None = None
+    text: str | None = None
+    start_ms: int | None = None
+    end_ms: int | None = None
+
+
+class TranscriptReviewRequest(BaseModel):
+    segments: list[SegmentCorrection] = Field(default_factory=list)
+    language: str | None = None
+
+
+def _current_user(db: Session, principal: ServicePrincipal) -> UsersRef | None:
+    return db.execute(select(UsersRef).where(UsersRef.crm_user_id == principal.crm_user_id)).scalar_one_or_none()
+
+
+def _authorize_meeting(db: Session, principal: ServicePrincipal, meeting_id: UUID) -> tuple[UsersRef | None, Meeting]:
+    meeting = db.get(Meeting, meeting_id)
+    if meeting is None:
+        raise AssistOneError("NOT_FOUND", "Meeting not found", 404)
+    if principal.is_admin:
+        return _current_user(db, principal), meeting
+    user = _current_user(db, principal)
+    if user is None or meeting.user_ref_id != user.id:
+        _audit(db, user.id if user else None, "meeting", meeting.id, "meeting_access_denied", {})
+        db.commit()
+        raise AssistOneError("FORBIDDEN", "Meeting access denied", 403)
+    return user, meeting
+
+
+def _latest_transcript(db: Session, meeting_id: UUID) -> Transcript | None:
+    return db.execute(
+        select(Transcript)
+        .where(Transcript.meeting_id == meeting_id)
+        .order_by(Transcript.fetched_at.desc(), Transcript.created_date_time.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+
+@router.get("/meetings")
+def list_meetings(
+    status: str | None = Query(default=None),
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    query = db.query(Meeting)
+    if not principal.is_admin:
+        user = _current_user(db, principal)
+        if user is None:
+            return []
+        query = query.filter(Meeting.user_ref_id == user.id)
+    if status:
+        query = query.filter(Meeting.status == status)
+    rows = query.order_by(Meeting.start_at.desc()).limit(200).all()
+    links = db.query(CrmMeetingLink).filter(CrmMeetingLink.meeting_id.in_([row.id for row in rows])).all()
+    link_map = {link.meeting_id: link.crm_customer_id for link in links}
+    transcripts = {
+        row.meeting_id: row
+        for row in db.query(Transcript).filter(Transcript.meeting_id.in_([r.id for r in rows])).all()
+    }
+    return [
+        {
+            "id": str(row.id),
+            "subject": row.subject,
+            "start_at": row.start_at.isoformat(),
+            "end_at": row.end_at.isoformat(),
+            "status": row.status,
+            "speaker_attributed": transcripts[row.id].speaker_attributed if row.id in transcripts else False,
+            "crm_customer_id": link_map.get(row.id),
+            "approved_summary_version": None,
+            "blocked_code": row.blocked_code,
+            "calendar_event_id": row.calendar_event_id,
+            "capture_attempts": row.capture_attempts,
+            "consent_acknowledged": row.consent_acknowledged_at is not None,
+            "transcript_ready": row.id in transcripts,
+        }
+        for row in rows
+    ]
+
+
+@router.get("/meetings/{meeting_id}")
+def meeting_detail(
+    meeting_id: UUID,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _, meeting = _authorize_meeting(db, principal, meeting_id)
+    participants = db.execute(
+        select(MeetingParticipant).where(MeetingParticipant.meeting_id == meeting.id).order_by(MeetingParticipant.email)
+    ).scalars().all()
+    transcript = _latest_transcript(db, meeting.id)
+    return {
+        "id": str(meeting.id),
+        "subject": meeting.subject,
+        "start_at": meeting.start_at.isoformat(),
+        "end_at": meeting.end_at.isoformat(),
+        "status": meeting.status,
+        "blocked_code": meeting.blocked_code,
+        "capture_attempts": meeting.capture_attempts,
+        "next_poll_at": meeting.next_poll_at.isoformat() if meeting.next_poll_at else None,
+        "consent_acknowledged": meeting.consent_acknowledged_at is not None,
+        "participants": [
+            {"email": row.email, "display_name": row.display_name, "role": row.role} for row in participants
+        ],
+        "transcript": {
+            "id": str(transcript.id),
+            "content_format": transcript.content_format,
+            "speaker_attributed": transcript.speaker_attributed,
+            "content_sha256": transcript.content_sha256,
+            "graph_transcript_id": transcript.graph_transcript_id,
+            "provider_ref": transcript.provider_ref,
+            "language": transcript.language,
+            "review_status": transcript.review_status,
+            "reviewed_at": transcript.reviewed_at.isoformat() if transcript.reviewed_at else None,
+        }
+        if transcript
+        else None,
+    }
+
+
+@router.get("/meetings/{meeting_id}/transcript")
+def meeting_transcript(
+    meeting_id: UUID,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _, meeting = _authorize_meeting(db, principal, meeting_id)
+    transcript = _latest_transcript(db, meeting.id)
+    if transcript is None:
+        raise AssistOneError("NOT_FOUND", "Transcript not available", 404)
+    segments = db.execute(
+        select(TranscriptSegment)
+        .where(TranscriptSegment.transcript_id == transcript.id)
+        .order_by(TranscriptSegment.seq)
+    ).scalars().all()
+    return {
+        "transcript_id": str(transcript.id),
+        "content_format": transcript.content_format,
+        "speaker_attributed": transcript.speaker_attributed,
+        "provider_ref": transcript.provider_ref,
+        "language": transcript.language,
+        "review_status": transcript.review_status,
+        "reviewed_at": transcript.reviewed_at.isoformat() if transcript.reviewed_at else None,
+        "segments": [
+            {
+                "seq": row.seq,
+                "start_ms": row.start_ms,
+                "end_ms": row.end_ms,
+                "speaker_label": row.speaker_label,
+                "speaker_confidence": row.speaker_confidence,
+                "text": row.text,
+                "is_edited": row.is_edited,
+                "original_speaker_label": row.original_speaker_label,
+                "original_text": row.original_text,
+            }
+            for row in segments
+        ],
+    }
+
+
+@router.patch("/meetings/{meeting_id}/transcript/review")
+def review_meeting_transcript(
+    meeting_id: UUID,
+    payload: TranscriptReviewRequest,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    user, meeting = _authorize_meeting(db, principal, meeting_id)
+    transcript = _latest_transcript(db, meeting.id)
+    if transcript is None:
+        raise AssistOneError("NOT_FOUND", "Transcript not available", 404)
+    result = apply_transcript_review(
+        db,
+        transcript,
+        user.id if user else None,
+        corrections=[segment.model_dump(exclude_unset=True) for segment in payload.segments],
+        language=payload.language,
+    )
+    return {"transcript_id": str(transcript.id), **result}
+
+
+@router.post("/meetings/{meeting_id}/consent")
+def meeting_consent(
+    meeting_id: UUID,
+    payload: ConsentRequest,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    _, meeting = _authorize_meeting(db, principal, meeting_id)
+    if not payload.acknowledged:
+        raise AssistOneError("INVALID_INPUT", "Capture notice acknowledgement is required", 400)
+    notice_version = payload.notice_version or settings.consent_notice_version
+    if notice_version != settings.consent_notice_version:
+        raise AssistOneError("INVALID_INPUT", "Unsupported consent notice version", 400)
+    acknowledge_consent(db, meeting, notice_version)
+    return {"status": meeting.status, "consent_acknowledged": True, "notice_version": notice_version}
+
+
+@router.post("/meetings/{meeting_id}/retry")
+def meeting_retry(
+    meeting_id: UUID,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _, meeting = _authorize_meeting(db, principal, meeting_id)
+    retry_capture(db, meeting)
+    return {"status": meeting.status, "blocked_code": meeting.blocked_code}
+
+
+@router.post("/meetings/{meeting_id}/capture")
+async def meeting_capture(
+    meeting_id: UUID,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    client: httpx.AsyncClient = Depends(get_http_client),
+) -> dict[str, Any]:
+    _, meeting = _authorize_meeting(db, principal, meeting_id)
+    outcome = await attempt_capture(db, settings, meeting, client)
+    return {"outcome": outcome, "status": meeting.status, "blocked_code": meeting.blocked_code}
