@@ -85,6 +85,9 @@ class ApprovalRequest(BaseModel):
 
 class CrmLinkRequest(BaseModel):
     crm_customer_id: int = Field(gt=0)
+    crm_opportunity_id: str | None = None
+    crm_account_name: str | None = None
+    crm_contact_email: str | None = None
 
 
 def _current_user(db: Session, principal: ServicePrincipal) -> UsersRef | None:
@@ -386,6 +389,9 @@ def link_meeting_to_crm(
         link = CrmMeetingLink(
             meeting_id=meeting.id,
             crm_customer_id=payload.crm_customer_id,
+            crm_opportunity_id=payload.crm_opportunity_id,
+            crm_account_name=payload.crm_account_name,
+            crm_contact_email=payload.crm_contact_email,
             match_method="manual",
             linked_by_user_ref_id=user.id if user else None,
         )
@@ -393,6 +399,9 @@ def link_meeting_to_crm(
         action = "crm_meeting_linked"
     else:
         link.crm_customer_id = payload.crm_customer_id
+        link.crm_opportunity_id = payload.crm_opportunity_id
+        link.crm_account_name = payload.crm_account_name
+        link.crm_contact_email = payload.crm_contact_email
         link.match_method = "manual"
         link.linked_by_user_ref_id = user.id if user else None
         action = "crm_meeting_link_updated"
@@ -402,7 +411,13 @@ def link_meeting_to_crm(
         "crm_meeting_link",
         meeting.id,
         action,
-        {"meeting_id": str(meeting.id), "crm_customer_id": payload.crm_customer_id},
+        {
+            "meeting_id": str(meeting.id),
+            "crm_customer_id": payload.crm_customer_id,
+            "crm_opportunity_id": payload.crm_opportunity_id,
+            "crm_account_name": payload.crm_account_name,
+            "crm_contact_email": payload.crm_contact_email,
+        },
     )
     db.commit()
     return {"meeting_id": str(meeting.id), "crm_customer_id": payload.crm_customer_id, "match_method": "manual"}

@@ -295,13 +295,21 @@ def customer_assistone_meetings(
         customer,
         settings,
     )
+    if isinstance(data, dict):
+        data["customer"] = {
+            "id": customer.id,
+            "customer_name": customer.customer_name,
+            "account_name": customer.account_name,
+            "email": customer.email,
+            "opportunity_id": customer.opportunity_id,
+        }
     meeting_count = len(data.get("meetings", [])) if isinstance(data, dict) else 0
     _record_assistone_access(
         db,
         customer_id=customer.id,
         actor=current_user,
         action="assistone_meetings_viewed",
-        summary=f"Viewed AssistOne meeting history ({meeting_count} meeting(s)).",
+        summary=f"Viewed AssistOne meeting history ({meeting_count} meeting(s)) for {customer.customer_name}.",
     )
     return data
 
@@ -328,14 +336,19 @@ def link_assistone_meeting(
         current_user,
         customer,
         settings,
-        json_body={"crm_customer_id": payload.crm_customer_id},
+        json_body={
+            "crm_customer_id": payload.crm_customer_id,
+            "crm_opportunity_id": customer.opportunity_id,
+            "crm_account_name": customer.account_name or customer.customer_name,
+            "crm_contact_email": customer.email,
+        },
     )
     _record_assistone_access(
         db,
         customer_id=customer.id,
         actor=current_user,
         action="assistone_meeting_linked",
-        summary=f"Linked AssistOne meeting {meeting_id} to customer.",
+        summary=f"Linked AssistOne meeting {meeting_id} to customer {customer.customer_name} ({customer.email}).",
     )
     return data
 

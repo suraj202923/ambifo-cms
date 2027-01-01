@@ -209,6 +209,9 @@ class CrmMeetingLink(Base):
         Uuid, ForeignKey("meetings.id", ondelete="CASCADE"), index=True
     )
     crm_customer_id: Mapped[int] = mapped_column(Integer)
+    crm_opportunity_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    crm_account_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    crm_contact_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     match_method: Mapped[str] = mapped_column(String(32))
     linked_by_user_ref_id: Mapped[UUID | None] = mapped_column(
         Uuid, ForeignKey("users_ref.id"), nullable=True

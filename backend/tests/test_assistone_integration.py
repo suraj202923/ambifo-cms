@@ -167,7 +167,8 @@ class AssistOneCrmIntegrationTests(unittest.TestCase):
                 headers=self.user_headers("owner"),
             )
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json(), {"meetings": []})
+        self.assertEqual(resp.json()["meetings"], [])
+        self.assertEqual(resp.json()["customer"]["customer_name"], "Acme")
         self.assertEqual(captured["method"], "GET")
         self.assertEqual(
             captured["url"],
@@ -199,7 +200,9 @@ class AssistOneCrmIntegrationTests(unittest.TestCase):
             )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(captured["method"], "POST")
-        self.assertEqual(captured["json"], {"crm_customer_id": self.customer_id})
+        self.assertEqual(captured["json"]["crm_customer_id"], self.customer_id)
+        self.assertEqual(captured["json"]["crm_contact_email"], "acme@example.com")
+        self.assertEqual(captured["json"]["crm_account_name"], "Acme")
         with self.factory() as db:
             histories = db.query(OpportunityHistory).filter(
                 OpportunityHistory.customer_id == self.customer_id,
