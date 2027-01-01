@@ -12,6 +12,7 @@ import {
   Shapes,
   ShieldCheck,
   Target,
+  TrendingUp,
   Users,
   Settings,
   LogOut,
@@ -35,6 +36,7 @@ const NAV_SECTIONS = [
     items: [
       { to: '/email', label: 'Email', icon: Mail },
       { to: '/meetings', label: 'Meetings', icon: CalendarClock },
+      { to: '/sales', label: 'Sales', icon: TrendingUp },
       { to: '/passwords', label: 'Password Manager', icon: KeyRound },
     ],
   },

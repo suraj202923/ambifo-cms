@@ -22,6 +22,11 @@ import MeetingsPage from './pages/MeetingsPage'
 import PasswordManagerPage from './pages/PasswordManagerPage'
 import ConfigurationPage from './pages/ConfigurationPage'
 import PublicMeetingPage from './pages/PublicMeetingPage'
+import SalesPage from './pages/SalesPage'
+import QuotesPage from './pages/sales/QuotesPage'
+import InvoicePage from './pages/sales/InvoicePage'
+import PaymentReceivedPage from './pages/sales/PaymentReceivedPage'
+import PaymentLinkPage from './pages/sales/PaymentLinkPage'
 import ManageServicesPage from './pages/manage-services/ManageServicesPage'
 import CategoriesPage from './pages/manage-services/configuration/CategoriesPage'
 import CatalogPage from './pages/manage-services/configuration/CatalogPage'
@@ -106,6 +111,13 @@ export default function App() {
                 <Route path="/ai/assistone" element={<AssistOnePage />} />
                 <Route path="/ai/generate" element={<AiPage />} />
                 <Route path="/meetings" element={<MeetingsPage />} />
+                <Route path="/sales" element={<SalesPage />}>
+                  <Route index element={<Navigate to="quotes" replace />} />
+                  <Route path="quotes" element={<QuotesPage />} />
+                  <Route path="invoice" element={<InvoicePage />} />
+                  <Route path="payment-received" element={<PaymentReceivedPage />} />
+                  <Route path="payment-link" element={<PaymentLinkPage />} />
+                </Route>
                 <Route path="/passwords" element={<PasswordManagerPage />} />
                 <Route path="/configuration" element={<AdminOnly><ConfigurationPage /></AdminOnly>} />
                 <Route path="/admin" element={<AdminOnly><AdminPage /></AdminOnly>} />
