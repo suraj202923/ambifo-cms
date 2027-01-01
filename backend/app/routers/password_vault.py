@@ -75,11 +75,11 @@ def _share_for(db: Session, entry_id: int, user: User) -> PasswordVaultShare | N
 
 
 def _can_view(db: Session, entry: PasswordVaultEntry, user: User) -> bool:
-    return user.is_admin or entry.owner_id == user.id or _share_for(db, entry.id, user) is not None
+    return entry.owner_id == user.id or _share_for(db, entry.id, user) is not None
 
 
 def _can_edit(db: Session, entry: PasswordVaultEntry, user: User) -> bool:
-    if user.is_admin or entry.owner_id == user.id:
+    if entry.owner_id == user.id:
         return True
     share = _share_for(db, entry.id, user)
     return share is not None and share.permission == "edit"
@@ -159,8 +159,6 @@ def _entry_out(
 
 def _accessible_query(db: Session, user: User):
     query = db.query(PasswordVaultEntry)
-    if user.is_admin:
-        return query
     shared_ids = [
         value
         for (value,) in db.query(PasswordVaultShare.entry_id)

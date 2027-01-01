@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from 'react'
+﻿import { useRef, useState, type ChangeEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -88,7 +88,7 @@ const emptyForm = (category: PasswordCategory): FormState => ({
 })
 
 function formatDate(value: string | null | undefined) {
-  if (!value) return '—'
+  if (!value) return 'â€”'
   return new Date(value).toLocaleString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -295,13 +295,24 @@ export default function PasswordManagerPage() {
     setShowForm(true)
   }
 
-  async function copyValue(value: string, label: string, entryId: number) {
+  async function copyValue(value: string, label: string, entryId?: number) {
     try {
       await navigator.clipboard.writeText(value)
-      copyLogMutation.mutate(entryId)
+      if (entryId) copyLogMutation.mutate(entryId)
       showToast(`${label} copied`)
     } catch {
       showToast('Clipboard is not available', 'error')
+    }
+  }
+
+  async function copyPassword(entry: PasswordEntry) {
+    try {
+      const value = revealed[entry.id] ?? (await passwordApi.reveal(entry.id)).password
+      await navigator.clipboard.writeText(value)
+      copyLogMutation.mutate(entry.id)
+      showToast('Password copied')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not copy password', 'error')
     }
   }
 
@@ -635,7 +646,7 @@ export default function PasswordManagerPage() {
                 </Field>
                 <div className="md:col-span-2">
                   <Button type="submit" disabled={saveMutation.isPending}>
-                    {saveMutation.isPending ? 'Saving…' : editing ? 'Save changes' : 'Add entry'}
+                    {saveMutation.isPending ? 'Savingâ€¦' : editing ? 'Save changes' : 'Add entry'}
                   </Button>
                 </div>
               </form>
@@ -666,141 +677,86 @@ export default function PasswordManagerPage() {
             ) : visibleEntries.length === 0 ? (
               <EmptyState message={term ? 'No entries match your search' : `No ${passwordCategoryLabels[category].toLowerCase()} yet`} />
             ) : (
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                {visibleEntries.map((entry) => (
-                  <div key={entry.id} className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <KeyRound size={15} className="shrink-0 text-brand-teal" />
-                          <h3 className="truncate font-display text-sm font-bold text-navy-900">{entry.title}</h3>
-                          {entry.tag && <Badge tone="teal">{entry.tag}</Badge>}
-                          {rotationBadge(entry)}
-                          {entry.has_totp && <Badge tone="cyan">2FA</Badge>}
-                        </div>
-                        <div className="mt-1 text-xs text-slate-500">
-                          {entry.is_owner ? 'Owned by you' : `Shared by ${entry.shared_by ?? entry.owner_username ?? 'team'}`}
-                          {' · '}Updated {formatDate(entry.updated_at)}
-                        </div>
-                        {entry.username && (
-                          <button
-                            type="button"
-                            onClick={() => copyValue(entry.username!, entry.category === 'aws_account' ? 'Login name' : 'Username', entry.id)}
-                            className="mt-1 block max-w-full truncate text-left text-xs text-slate-600 hover:text-brand-teal-dark"
-                            title="Copy username"
-                          >
-                            {entry.username}
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        {entry.can_edit && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShareEntry(entry)
-                                setShareOverrides({})
-                              }}
-                              className="rounded-lg p-2 text-slate-400 hover:bg-white hover:text-brand-teal-dark"
-                              title="Share entry"
-                            >
-                              <Share2 size={15} />
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                  <thead className="bg-slate-50">
+                    <tr className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                      <th className="px-4 py-3">Title</th>
+                      <th className="px-4 py-3">Login name</th>
+                      <th className="px-4 py-3">Password</th>
+                      <th className="px-4 py-3">Website/URL</th>
+                      <th className="px-4 py-3">Rotation</th>
+                      <th className="px-4 py-3">Owner</th>
+                      <th className="px-4 py-3">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {visibleEntries.map((entry) => (
+                      <tr key={entry.id} className="align-top hover:bg-slate-50/70">
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-navy-900">{entry.title}</div>
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {entry.tag && <Badge tone="teal">{entry.tag}</Badge>}
+                            {entry.has_totp && <Badge tone="cyan">2FA</Badge>}
+                          </div>
+                          {entry.notes && <div className="mt-1 max-w-xs truncate text-xs text-slate-500" title={entry.notes}>{entry.notes}</div>}
+                        </td>
+                        <td className="px-4 py-3">
+                          {entry.username ? (
+                            <div className="flex items-center gap-2">
+                              <span className="max-w-[220px] truncate text-slate-700" title={entry.username}>{entry.username}</span>
+                              <button type="button" onClick={() => copyValue(entry.username!, entry.category === 'aws_account' ? 'Login name' : 'Username')} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-navy-900" title="Copy login name">
+                                <Copy size={14} />
+                              </button>
+                            </div>
+                          ) : <span className="text-slate-400">—</span>}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            <span className="min-w-[120px] font-mono text-xs text-slate-700">{revealed[entry.id] ?? '••••••••••••'}</span>
+                            <button type="button" onClick={() => reveal(entry)} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-navy-900" title={revealed[entry.id] ? 'Hide password' : 'Reveal password'}>
+                              {revealed[entry.id] ? <EyeOff size={14} /> : <Eye size={14} />}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => openEdit(entry)}
-                              className="rounded-lg p-2 text-slate-400 hover:bg-white hover:text-brand-teal-dark"
-                              title="Edit"
-                            >
-                              <Pencil size={15} />
+                            <button type="button" onClick={() => void copyPassword(entry)} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-navy-900" title="Copy password">
+                              <Copy size={14} />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (window.confirm(`Delete "${entry.title}"? This is recorded in the audit trail.`)) {
-                                  deleteMutation.mutate(entry.id)
-                                }
-                              }}
-                              className="rounded-lg p-2 text-slate-400 hover:bg-white hover:text-red-600"
-                              title="Delete"
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="mt-3 flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
-                      <span className="min-w-0 flex-1 truncate font-mono text-xs text-slate-700">
-                        {revealed[entry.id] ?? '••••••••••••'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => reveal(entry)}
-                        className="rounded p-1 text-slate-400 hover:text-navy-900"
-                        title={revealed[entry.id] ? 'Hide password' : 'Reveal password'}
-                      >
-                        {revealed[entry.id] ? <EyeOff size={15} /> : <Eye size={15} />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const value = revealed[entry.id]
-                          if (value) copyValue(value, 'Password', entry.id)
-                          else revealMutation.mutate(entry.id, { onSuccess: (result) => copyValue(result.password, 'Password', entry.id) })
-                        }}
-                        className="rounded p-1 text-slate-400 hover:text-navy-900"
-                        title="Copy password"
-                      >
-                        <Copy size={15} />
-                      </button>
-                    </div>
-
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                      {entry.has_totp && (
-                        <button
-                          type="button"
-                          onClick={() => totpMutation.mutate(entry.id)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-cyan-50 px-2 py-1 font-semibold text-cyan-700 hover:bg-cyan-100"
-                        >
-                          <Timer size={13} />
-                          {totpCodes[entry.id]
-                            ? `2FA ${totpCodes[entry.id].code} (${totpCodes[entry.id].seconds}s)`
-                            : 'Show 2FA code'}
-                        </button>
-                      )}
-                      {totpCodes[entry.id] && (
-                        <button
-                          type="button"
-                          onClick={() => copyValue(totpCodes[entry.id].code, '2FA code', entry.id)}
-                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-slate-500 hover:text-navy-900"
-                        >
-                          <Copy size={13} /> Copy code
-                        </button>
-                      )}
-                      {entry.website && (
-                        <a
-                          href={entry.website}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex max-w-full items-center gap-1 truncate text-slate-500 hover:text-brand-teal-dark"
-                        >
-                          <Globe size={13} />
-                          {entry.category === 'aws_account' ? 'Service URL' : 'Website'}
-                        </a>
-                      )}
-                    </div>
-
-                    {entry.notes && (
-                      <p className="mt-2 whitespace-pre-wrap text-xs text-slate-500">{entry.notes}</p>
-                    )}
-                  </div>
-                ))}
+                          </div>
+                          {entry.has_totp && (
+                            <div className="mt-2 flex items-center gap-2 text-xs">
+                              <button type="button" onClick={() => totpMutation.mutate(entry.id)} className="inline-flex items-center gap-1 rounded bg-cyan-50 px-2 py-1 font-semibold text-cyan-700 hover:bg-cyan-100">
+                                <Timer size={12} /> {totpCodes[entry.id] ? `2FA ${totpCodes[entry.id].code} (${totpCodes[entry.id].seconds}s)` : '2FA code'}
+                              </button>
+                              {totpCodes[entry.id] && <button type="button" onClick={() => copyValue(totpCodes[entry.id].code, '2FA code')} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-navy-900" title="Copy 2FA code"><Copy size={13} /></button>}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          {entry.website ? <a href={entry.website} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-[220px] items-center gap-1 truncate text-brand-teal-dark hover:underline" title={entry.website}><Globe size={13} />{entry.website}</a> : <span className="text-slate-400">—</span>}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-col gap-1">
+                            {rotationBadge(entry)}
+                            <span className="text-xs text-slate-400">{formatDate(entry.updated_at)}</span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">{entry.is_owner ? 'You' : (entry.shared_by ?? entry.owner_username ?? 'Team')}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-1">
+                            {entry.can_edit && (
+                              <>
+                                <button type="button" onClick={() => { setShareEntry(entry); setShareOverrides({}) }} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-brand-teal-dark" title="Share entry"><Share2 size={15} /></button>
+                                <button type="button" onClick={() => openEdit(entry)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-brand-teal-dark" title="Edit"><Pencil size={15} /></button>
+                                <button type="button" onClick={() => { if (window.confirm(`Delete "${entry.title}"? This is recorded in the audit trail.`)) deleteMutation.mutate(entry.id) }} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-red-600" title="Delete"><Trash2 size={15} /></button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            )}
-          </Panel>
+            )}        </Panel>
         </>
       ) : (
         <Panel>
@@ -842,8 +798,8 @@ export default function PasswordManagerPage() {
                       </div>
                       <div className="text-xs text-slate-500">
                         {event.actor ?? 'system'}
-                        {event.target ? ` → ${event.target}` : ''}
-                        {event.detail ? ` · ${event.detail}` : ''}
+                        {event.target ? ` â†’ ${event.target}` : ''}
+                        {event.detail ? ` Â· ${event.detail}` : ''}
                       </div>
                     </div>
                   </div>
@@ -860,7 +816,7 @@ export default function PasswordManagerPage() {
           <div className="absolute inset-0 bg-navy-900/60 backdrop-blur-sm" onClick={() => setShareEntry(null)} />
           <div className="relative max-h-[85vh] w-full max-w-lg overflow-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-display text-lg font-bold text-navy-900">Share “{shareEntry.title}”</h2>
+              <h2 className="font-display text-lg font-bold text-navy-900">Share â€œ{shareEntry.title}â€</h2>
               <button
                 type="button"
                 onClick={() => setShareEntry(null)}
@@ -913,7 +869,7 @@ export default function PasswordManagerPage() {
                 Cancel
               </Button>
               <Button onClick={saveShares} disabled={shareMutation.isPending}>
-                {shareMutation.isPending ? 'Saving…' : 'Save sharing'}
+                {shareMutation.isPending ? 'Savingâ€¦' : 'Save sharing'}
               </Button>
             </div>
           </div>
@@ -922,3 +878,4 @@ export default function PasswordManagerPage() {
     </div>
   )
 }
+
