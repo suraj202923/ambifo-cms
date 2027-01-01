@@ -1,0 +1,551 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "AssistOne staging infrastructure (isolated VPC, ECS Fargate, RDS PostgreSQL, S3, Secrets Manager, alarms)",
+  "Parameters": {
+    "Environment": {"Type": "String", "Default": "staging", "AllowedValues": ["staging"]},
+    "VpcCidr": {"Type": "String", "Default": "10.20.0.0/16"},
+    "ApiImage": {"Type": "String", "Description": "ECR image URI for assistone-api"},
+    "WorkerImage": {"Type": "String", "Description": "ECR image URI for assistone-worker"},
+    "CertificateArn": {"Type": "String", "Description": "ACM certificate ARN for the staging HTTPS listener"},
+    "DbPassword": {"Type": "String", "NoEcho": true, "MinLength": 16},
+    "ServiceSigningKey": {"Type": "String", "NoEcho": true, "MinLength": 32},
+    "TokenEncryptionKey": {"Type": "String", "NoEcho": true, "MinLength": 32},
+    "OauthClientId": {"Type": "String", "NoEcho": true},
+    "OauthClientSecret": {"Type": "String", "NoEcho": true},
+    "CrmServiceUrl": {"Type": "String"},
+    "CrmServiceSigningKey": {"Type": "String", "NoEcho": true},
+    "AllowedOrigins": {"Type": "String", "Default": "https://staging.ambifo.com"},
+    "RetentionDays": {"Type": "Number", "Default": 365, "MinValue": 1},
+    "AlarmEmail": {"Type": "String", "Default": ""}
+  },
+  "Conditions": {
+    "HasAlarmEmail": {"Fn::Not": [{"Fn::Equals": [{"Ref": "AlarmEmail"}, ""]}]}
+  },
+  "Resources": {
+    "AssistOneVpc": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": {
+        "CidrBlock": {"Ref": "VpcCidr"},
+        "EnableDnsSupport": true,
+        "EnableDnsHostnames": true,
+        "Tags": [{"Key": "Name", "Value": "assistone-staging"}]
+      }
+    },
+    "InternetGateway": {
+      "Type": "AWS::EC2::InternetGateway",
+      "Properties": {"Tags": [{"Key": "Name", "Value": "assistone-staging-igw"}]}
+    },
+    "GatewayAttachment": {
+      "Type": "AWS::EC2::VPCGatewayAttachment",
+      "Properties": {"VpcId": {"Ref": "AssistOneVpc"}, "InternetGatewayId": {"Ref": "InternetGateway"}}
+    },
+    "PublicSubnetA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {"Ref": "AssistOneVpc"},
+        "CidrBlock": {"Fn::Select": [0, {"Fn::Cidr": [{"Ref": "VpcCidr"}, 8, 8]}]},
+        "AvailabilityZone": {"Fn::Select": [0, {"Fn::GetAZs": ""}]},
+        "MapPublicIpOnLaunch": true
+      }
+    },
+    "PublicSubnetB": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {"Ref": "AssistOneVpc"},
+        "CidrBlock": {"Fn::Select": [1, {"Fn::Cidr": [{"Ref": "VpcCidr"}, 8, 8]}]},
+        "AvailabilityZone": {"Fn::Select": [1, {"Fn::GetAZs": ""}]},
+        "MapPublicIpOnLaunch": true
+      }
+    },
+    "AppSubnetA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {"Ref": "AssistOneVpc"},
+        "CidrBlock": {"Fn::Select": [2, {"Fn::Cidr": [{"Ref": "VpcCidr"}, 8, 8]}]},
+        "AvailabilityZone": {"Fn::Select": [0, {"Fn::GetAZs": ""}]}
+      }
+    },
+    "AppSubnetB": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {"Ref": "AssistOneVpc"},
+        "CidrBlock": {"Fn::Select": [3, {"Fn::Cidr": [{"Ref": "VpcCidr"}, 8, 8]}]},
+        "AvailabilityZone": {"Fn::Select": [1, {"Fn::GetAZs": ""}]}
+      }
+    },
+    "DataSubnetA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {"Ref": "AssistOneVpc"},
+        "CidrBlock": {"Fn::Select": [4, {"Fn::Cidr": [{"Ref": "VpcCidr"}, 8, 8]}]},
+        "AvailabilityZone": {"Fn::Select": [0, {"Fn::GetAZs": ""}]}
+      }
+    },
+    "DataSubnetB": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {"Ref": "AssistOneVpc"},
+        "CidrBlock": {"Fn::Select": [5, {"Fn::Cidr": [{"Ref": "VpcCidr"}, 8, 8]}]},
+        "AvailabilityZone": {"Fn::Select": [1, {"Fn::GetAZs": ""}]}
+      }
+    },
+    "NatEip": {"Type": "AWS::EC2::EIP", "Properties": {"Domain": "vpc"}},
+    "NatGateway": {
+      "Type": "AWS::EC2::NatGateway",
+      "Properties": {
+        "AllocationId": {"Fn::GetAtt": ["NatEip", "AllocationId"]},
+        "SubnetId": {"Ref": "PublicSubnetA"}
+      }
+    },
+    "PublicRouteTable": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {"VpcId": {"Ref": "AssistOneVpc"}}
+    },
+    "PublicDefaultRoute": {
+      "Type": "AWS::EC2::Route",
+      "DependsOn": "GatewayAttachment",
+      "Properties": {
+        "RouteTableId": {"Ref": "PublicRouteTable"},
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "GatewayId": {"Ref": "InternetGateway"}
+      }
+    },
+    "PublicSubnetARoute": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {"SubnetId": {"Ref": "PublicSubnetA"}, "RouteTableId": {"Ref": "PublicRouteTable"}}
+    },
+    "PublicSubnetBRoute": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {"SubnetId": {"Ref": "PublicSubnetB"}, "RouteTableId": {"Ref": "PublicRouteTable"}}
+    },
+    "PrivateRouteTable": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {"VpcId": {"Ref": "AssistOneVpc"}}
+    },
+    "PrivateDefaultRoute": {
+      "Type": "AWS::EC2::Route",
+      "Properties": {
+        "RouteTableId": {"Ref": "PrivateRouteTable"},
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "NatGatewayId": {"Ref": "NatGateway"}
+      }
+    },
+    "AppSubnetARoute": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {"SubnetId": {"Ref": "AppSubnetA"}, "RouteTableId": {"Ref": "PrivateRouteTable"}}
+    },
+    "AppSubnetBRoute": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {"SubnetId": {"Ref": "AppSubnetB"}, "RouteTableId": {"Ref": "PrivateRouteTable"}}
+    },
+    "DataSubnetARoute": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {"SubnetId": {"Ref": "DataSubnetA"}, "RouteTableId": {"Ref": "PrivateRouteTable"}}
+    },
+    "DataSubnetBRoute": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {"SubnetId": {"Ref": "DataSubnetB"}, "RouteTableId": {"Ref": "PrivateRouteTable"}}
+    },
+    "AlbSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "AssistOne ALB HTTPS ingress",
+        "VpcId": {"Ref": "AssistOneVpc"},
+        "SecurityGroupIngress": [{"IpProtocol": "tcp", "FromPort": 443, "ToPort": 443, "CidrIp": "0.0.0.0/0"}],
+        "SecurityGroupEgress": [{"IpProtocol": "-1", "CidrIp": "0.0.0.0/0"}]
+      }
+    },
+    "ApiSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "AssistOne API tasks",
+        "VpcId": {"Ref": "AssistOneVpc"},
+        "SecurityGroupIngress": [
+          {"IpProtocol": "tcp", "FromPort": 8000, "ToPort": 8000, "SourceSecurityGroupId": {"Ref": "AlbSecurityGroup"}}
+        ],
+        "SecurityGroupEgress": [{"IpProtocol": "-1", "CidrIp": "0.0.0.0/0"}]
+      }
+    },
+    "WorkerSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "AssistOne worker tasks",
+        "VpcId": {"Ref": "AssistOneVpc"},
+        "SecurityGroupEgress": [{"IpProtocol": "-1", "CidrIp": "0.0.0.0/0"}]
+      }
+    },
+    "DbSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "AssistOne PostgreSQL",
+        "VpcId": {"Ref": "AssistOneVpc"},
+        "SecurityGroupIngress": [
+          {"IpProtocol": "tcp", "FromPort": 5432, "ToPort": 5432, "SourceSecurityGroupId": {"Ref": "ApiSecurityGroup"}},
+          {"IpProtocol": "tcp", "FromPort": 5432, "ToPort": 5432, "SourceSecurityGroupId": {"Ref": "WorkerSecurityGroup"}}
+        ]
+      }
+    },
+    "AssistOneKey": {
+      "Type": "AWS::KMS::Key",
+      "Properties": {
+        "Description": "AssistOne staging CMK for S3 and Secrets Manager",
+        "EnableKeyRotation": true,
+        "KeyPolicy": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "RootAccess",
+              "Effect": "Allow",
+              "Principal": {"AWS": {"Fn::Sub": "arn:aws:iam::${AWS::AccountId}:root"}},
+              "Action": "kms:*",
+              "Resource": "*"
+            }
+          ]
+        }
+      }
+    },
+    "AssistOneKeyAlias": {
+      "Type": "AWS::KMS::Alias",
+      "Properties": {"AliasName": "alias/assistone-staging", "TargetKeyId": {"Ref": "AssistOneKey"}}
+    },
+    "TranscriptBucket": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {"ServerSideEncryptionByDefault": {"SSEAlgorithm": "aws:kms", "KMSMasterKeyID": {"Ref": "AssistOneKey"}}}
+          ]
+        },
+        "VersioningConfiguration": {"Status": "Enabled"},
+        "LifecycleConfiguration": {
+          "Rules": [
+            {"Id": "ExpireRawTranscripts", "Status": "Enabled", "ExpirationInDays": {"Ref": "RetentionDays"}}
+          ]
+        }
+      }
+    },
+    "DbSubnetGroup": {
+      "Type": "AWS::RDS::DBSubnetGroup",
+      "Properties": {
+        "DBSubnetGroupDescription": "AssistOne private data subnets",
+        "SubnetIds": [{"Ref": "DataSubnetA"}, {"Ref": "DataSubnetB"}]
+      }
+    },
+    "AssistOneDatabase": {
+      "Type": "AWS::RDS::DBInstance",
+      "Properties": {
+        "Engine": "postgres",
+        "EngineVersion": "16.6",
+        "DBInstanceClass": "db.t4g.micro",
+        "AllocatedStorage": "20",
+        "StorageType": "gp3",
+        "StorageEncrypted": true,
+        "KmsKeyId": {"Ref": "AssistOneKey"},
+        "DBName": "assistone",
+        "MasterUsername": "assistone",
+        "MasterUserPassword": {"Ref": "DbPassword"},
+        "DBSubnetGroupName": {"Ref": "DbSubnetGroup"},
+        "VPCSecurityGroups": [{"Ref": "DbSecurityGroup"}],
+        "PubliclyAccessible": false,
+        "BackupRetentionPeriod": 7,
+        "EnablePerformanceInsights": false,
+        "DeletionProtection": false
+      }
+    },
+    "AppSecrets": {
+      "Type": "AWS::SecretsManager::Secret",
+      "Properties": {
+        "Description": "AssistOne staging application secrets",
+        "KmsKeyId": {"Ref": "AssistOneKey"},
+        "SecretString": {
+          "Fn::Sub": [
+            "{\"SERVICE_SIGNING_KEY\":\"${ServiceSigningKey}\",\"TOKEN_ENCRYPTION_KEY\":\"${TokenEncryptionKey}\",\"OAUTH_CLIENT_ID\":\"${OauthClientId}\",\"OAUTH_CLIENT_SECRET\":\"${OauthClientSecret}\",\"CRM_SERVICE_URL\":\"${CrmServiceUrl}\",\"CRM_SERVICE_SIGNING_KEY\":\"${CrmServiceSigningKey}\",\"DATABASE_URL\":\"postgresql+psycopg2://assistone:${DbPassword}@${DbEndpoint}:5432/assistone\"}",
+            {"DbEndpoint": {"Fn::GetAtt": ["AssistOneDatabase", "Endpoint.Address"]}}
+          ]
+        }
+      }
+    },
+    "EcsCluster": {"Type": "AWS::ECS::Cluster", "Properties": {"ClusterName": "assistone-staging"}},
+    "LogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {"LogGroupName": "/ecs/assistone-staging", "RetentionInDays": 30}
+    },
+    "ExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [{"Effect": "Allow", "Principal": {"Service": "ecs-tasks.amazonaws.com"}, "Action": "sts:AssumeRole"}]
+        },
+        "ManagedPolicyArns": ["arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"],
+        "Policies": [
+          {
+            "PolicyName": "ReadAssistOneSecrets",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {"Effect": "Allow", "Action": ["secretsmanager:GetSecretValue"], "Resource": [{"Ref": "AppSecrets"}]},
+                {"Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": [{"Ref": "AssistOneKey"}]}
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "TaskRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [{"Effect": "Allow", "Principal": {"Service": "ecs-tasks.amazonaws.com"}, "Action": "sts:AssumeRole"}]
+        },
+        "Policies": [
+          {
+            "PolicyName": "AssistOneDataAccess",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"],
+                  "Resource": [{"Fn::GetAtt": ["TranscriptBucket", "Arn"]}, {"Fn::Sub": "${TranscriptBucket.Arn}/*"}]
+                },
+                {"Effect": "Allow", "Action": ["kms:Decrypt", "kms:GenerateDataKey"], "Resource": [{"Ref": "AssistOneKey"}]}
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "ApiTaskDefinition": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": "assistone-api",
+        "NetworkMode": "awsvpc",
+        "RequiresCompatibilities": ["FARGATE"],
+        "Cpu": "256",
+        "Memory": "512",
+        "ExecutionRoleArn": {"Fn::GetAtt": ["ExecutionRole", "Arn"]},
+        "TaskRoleArn": {"Fn::GetAtt": ["TaskRole", "Arn"]},
+        "ContainerDefinitions": [
+          {
+            "Name": "assistone-api",
+            "Image": {"Ref": "ApiImage"},
+            "Essential": true,
+            "PortMappings": [{"ContainerPort": 8000, "Protocol": "tcp"}],
+            "Environment": [
+              {"Name": "ASSISTONE_ENVIRONMENT", "Value": {"Ref": "Environment"}},
+              {"Name": "ASSISTONE_ALLOWED_ORIGINS", "Value": {"Ref": "AllowedOrigins"}},
+              {"Name": "ASSISTONE_LOG_JSON", "Value": "true"},
+              {"Name": "ASSISTONE_RETENTION_DAYS", "Value": {"Ref": "RetentionDays"}}
+            ],
+            "Secrets": [
+              {"Name": "ASSISTONE_DATABASE_URL", "ValueFrom": {"Fn::Sub": ["${Arn}:DATABASE_URL::", {"Arn": {"Ref": "AppSecrets"}}]}},
+              {"Name": "ASSISTONE_SERVICE_SIGNING_KEY", "ValueFrom": {"Fn::Sub": ["${Arn}:SERVICE_SIGNING_KEY::", {"Arn": {"Ref": "AppSecrets"}}]}},
+              {"Name": "ASSISTONE_TOKEN_ENCRYPTION_KEY", "ValueFrom": {"Fn::Sub": ["${Arn}:TOKEN_ENCRYPTION_KEY::", {"Arn": {"Ref": "AppSecrets"}}]}},
+              {"Name": "ASSISTONE_OAUTH_CLIENT_ID", "ValueFrom": {"Fn::Sub": ["${Arn}:OAUTH_CLIENT_ID::", {"Arn": {"Ref": "AppSecrets"}}]}},
+              {"Name": "ASSISTONE_OAUTH_CLIENT_SECRET", "ValueFrom": {"Fn::Sub": ["${Arn}:OAUTH_CLIENT_SECRET::", {"Arn": {"Ref": "AppSecrets"}}]}},
+              {"Name": "ASSISTONE_CRM_SERVICE_URL", "ValueFrom": {"Fn::Sub": ["${Arn}:CRM_SERVICE_URL::", {"Arn": {"Ref": "AppSecrets"}}]}},
+              {"Name": "ASSISTONE_CRM_SERVICE_SIGNING_KEY", "ValueFrom": {"Fn::Sub": ["${Arn}:CRM_SERVICE_SIGNING_KEY::", {"Arn": {"Ref": "AppSecrets"}}]}}
+            ],
+            "HealthCheck": {
+              "Command": ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)\""],
+              "Interval": 30,
+              "Timeout": 5,
+              "Retries": 3,
+              "StartPeriod": 30
+            },
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {"awslogs-group": {"Ref": "LogGroup"}, "awslogs-region": {"Ref": "AWS::Region"}, "awslogs-stream-prefix": "api"}
+            }
+          }
+        ]
+      }
+    },
+    "WorkerTaskDefinition": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Family": "assistone-worker",
+        "NetworkMode": "awsvpc",
+        "RequiresCompatibilities": ["FARGATE"],
+        "Cpu": "256",
+        "Memory": "512",
+        "ExecutionRoleArn": {"Fn::GetAtt": ["ExecutionRole", "Arn"]},
+        "TaskRoleArn": {"Fn::GetAtt": ["TaskRole", "Arn"]},
+        "ContainerDefinitions": [
+          {
+            "Name": "assistone-worker",
+            "Image": {"Ref": "WorkerImage"},
+            "Essential": true,
+            "Command": ["python", "-m", "app.worker.main"],
+            "Environment": [
+              {"Name": "ASSISTONE_ENVIRONMENT", "Value": {"Ref": "Environment"}},
+              {"Name": "ASSISTONE_LOG_JSON", "Value": "true"}
+            ],
+            "Secrets": [
+              {"Name": "ASSISTONE_DATABASE_URL", "ValueFrom": {"Fn::Sub": ["${Arn}:DATABASE_URL::", {"Arn": {"Ref": "AppSecrets"}}]}},
+              {"Name": "ASSISTONE_SERVICE_SIGNING_KEY", "ValueFrom": {"Fn::Sub": ["${Arn}:SERVICE_SIGNING_KEY::", {"Arn": {"Ref": "AppSecrets"}}]}},
+              {"Name": "ASSISTONE_TOKEN_ENCRYPTION_KEY", "ValueFrom": {"Fn::Sub": ["${Arn}:TOKEN_ENCRYPTION_KEY::", {"Arn": {"Ref": "AppSecrets"}}]}},
+              {"Name": "ASSISTONE_OAUTH_CLIENT_ID", "ValueFrom": {"Fn::Sub": ["${Arn}:OAUTH_CLIENT_ID::", {"Arn": {"Ref": "AppSecrets"}}]}},
+              {"Name": "ASSISTONE_OAUTH_CLIENT_SECRET", "ValueFrom": {"Fn::Sub": ["${Arn}:OAUTH_CLIENT_SECRET::", {"Arn": {"Ref": "AppSecrets"}}]}},
+              {"Name": "ASSISTONE_CRM_SERVICE_URL", "ValueFrom": {"Fn::Sub": ["${Arn}:CRM_SERVICE_URL::", {"Arn": {"Ref": "AppSecrets"}}]}},
+              {"Name": "ASSISTONE_CRM_SERVICE_SIGNING_KEY", "ValueFrom": {"Fn::Sub": ["${Arn}:CRM_SERVICE_SIGNING_KEY::", {"Arn": {"Ref": "AppSecrets"}}]}}
+            ],
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {"awslogs-group": {"Ref": "LogGroup"}, "awslogs-region": {"Ref": "AWS::Region"}, "awslogs-stream-prefix": "worker"}
+            }
+          }
+        ]
+      }
+    },
+    "ApplicationLoadBalancer": {
+      "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "Properties": {
+        "Scheme": "internet-facing",
+        "Type": "application",
+        "Subnets": [{"Ref": "PublicSubnetA"}, {"Ref": "PublicSubnetB"}],
+        "SecurityGroups": [{"Ref": "AlbSecurityGroup"}]
+      }
+    },
+    "ApiTargetGroup": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "Properties": {
+        "VpcId": {"Ref": "AssistOneVpc"},
+        "TargetType": "ip",
+        "Port": 8000,
+        "Protocol": "HTTP",
+        "HealthCheckPath": "/health",
+        "Matcher": {"HttpCode": "200"},
+        "UnhealthyThresholdCount": 2,
+        "HealthyThresholdCount": 2
+      }
+    },
+    "HttpsListener": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Properties": {
+        "LoadBalancerArn": {"Ref": "ApplicationLoadBalancer"},
+        "Port": 443,
+        "Protocol": "HTTPS",
+        "Certificates": [{"CertificateArn": {"Ref": "CertificateArn"}}],
+        "DefaultActions": [{"Type": "forward", "TargetGroupArn": {"Ref": "ApiTargetGroup"}}]
+      }
+    },
+    "ApiService": {
+      "Type": "AWS::ECS::Service",
+      "DependsOn": ["HttpsListener", "AssistOneDatabase", "AppSecrets"],
+      "Properties": {
+        "ServiceName": "assistone-api",
+        "Cluster": {"Ref": "EcsCluster"},
+        "TaskDefinition": {"Ref": "ApiTaskDefinition"},
+        "DesiredCount": 1,
+        "LaunchType": "FARGATE",
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "Subnets": [{"Ref": "AppSubnetA"}, {"Ref": "AppSubnetB"}],
+            "SecurityGroups": [{"Ref": "ApiSecurityGroup"}],
+            "AssignPublicIp": "DISABLED"
+          }
+        },
+        "LoadBalancers": [{"ContainerName": "assistone-api", "ContainerPort": 8000, "TargetGroupArn": {"Ref": "ApiTargetGroup"}}],
+        "HealthCheckGracePeriodSeconds": 60
+      }
+    },
+    "WorkerService": {
+      "Type": "AWS::ECS::Service",
+      "DependsOn": ["AssistOneDatabase", "AppSecrets"],
+      "Properties": {
+        "ServiceName": "assistone-worker",
+        "Cluster": {"Ref": "EcsCluster"},
+        "TaskDefinition": {"Ref": "WorkerTaskDefinition"},
+        "DesiredCount": 1,
+        "LaunchType": "FARGATE",
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "Subnets": [{"Ref": "AppSubnetA"}, {"Ref": "AppSubnetB"}],
+            "SecurityGroups": [{"Ref": "WorkerSecurityGroup"}],
+            "AssignPublicIp": "DISABLED"
+          }
+        }
+      }
+    },
+    "AlarmTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {"TopicName": "assistone-staging-alarms"}
+    },
+    "AlarmSubscription": {
+      "Type": "AWS::SNS::Subscription",
+      "Condition": "HasAlarmEmail",
+      "Properties": {
+        "Protocol": "email",
+        "Endpoint": {"Ref": "AlarmEmail"},
+        "TopicArn": {"Ref": "AlarmTopic"}
+      }
+    },
+    "Api5xxAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmName": "AssistOneStagingApi5xx",
+        "Namespace": "AWS/ApplicationELB",
+        "MetricName": "HTTPCode_Target_5XX_Count",
+        "Dimensions": [{"Name": "LoadBalancer", "Value": {"Fn::GetAtt": ["ApplicationLoadBalancer", "LoadBalancerFullName"]}}],
+        "Statistic": "Sum",
+        "Period": 300,
+        "EvaluationPeriods": 1,
+        "Threshold": 5,
+        "ComparisonOperator": "GreaterThanThreshold",
+        "TreatMissingData": "notBreaching",
+        "AlarmActions": [{"Ref": "AlarmTopic"}]
+      }
+    },
+    "DatabaseStorageAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmName": "AssistOneStagingRdsStorageLow",
+        "Namespace": "AWS/RDS",
+        "MetricName": "FreeStorageSpace",
+        "Dimensions": [{"Name": "DBInstanceIdentifier", "Value": {"Ref": "AssistOneDatabase"}}],
+        "Statistic": "Minimum",
+        "Period": 300,
+        "EvaluationPeriods": 2,
+        "Threshold": 5368709120,
+        "ComparisonOperator": "LessThanThreshold",
+        "TreatMissingData": "missing",
+        "AlarmActions": [{"Ref": "AlarmTopic"}]
+      }
+    },
+    "EcsCpuAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmName": "AssistOneStagingEcsCpuHigh",
+        "Namespace": "AWS/ECS",
+        "MetricName": "CPUUtilization",
+        "Dimensions": [
+          {"Name": "ClusterName", "Value": {"Ref": "EcsCluster"}},
+          {"Name": "ServiceName", "Value": "assistone-api"}
+        ],
+        "Statistic": "Average",
+        "Period": 300,
+        "EvaluationPeriods": 3,
+        "Threshold": 85,
+        "ComparisonOperator": "GreaterThanThreshold",
+        "TreatMissingData": "notBreaching",
+        "AlarmActions": [{"Ref": "AlarmTopic"}]
+      }
+    }
+  },
+  "Outputs": {
+    "AlbDnsName": {"Value": {"Fn::GetAtt": ["ApplicationLoadBalancer", "DNSName"]}},
+    "EcsClusterName": {"Value": {"Ref": "EcsCluster"}},
+    "TranscriptBucketName": {"Value": {"Ref": "TranscriptBucket"}},
+    "AppSecretsArn": {"Value": {"Ref": "AppSecrets"}},
+    "DatabaseEndpoint": {"Value": {"Fn::GetAtt": ["AssistOneDatabase", "Endpoint.Address"]}}
+  }
+}

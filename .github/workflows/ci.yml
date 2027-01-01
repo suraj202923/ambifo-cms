@@ -97,3 +97,8 @@ jobs:
           cd assistone
           source .venv/bin/activate
           python scripts/secret_scan.py
+      - name: Validate staging template
+        run: |
+          cd assistone
+          source .venv/bin/activate
+          python scripts/validate_staging_template.py
