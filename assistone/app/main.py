@@ -14,7 +14,7 @@ from .logging import (
     new_trace_id,
     reset_trace_id,
 )
-from .routers import connections, health, meetings
+from .routers import connections, health, integrations, meetings
 
 logger = get_logger("assistone.api")
 
@@ -58,6 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(connections.router)
     app.include_router(meetings.router)
+    app.include_router(integrations.router)
     app.include_router(connections.ui_router)
     return app
 

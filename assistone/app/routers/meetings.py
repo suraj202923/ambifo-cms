@@ -22,6 +22,13 @@ from ..security.service_auth import ServicePrincipal, get_service_principal
 from ..services.capture import acknowledge_consent, attempt_capture, retry_capture
 from ..services.connections import _audit
 from ..services.http import get_http_client
+from ..services.summarization import (
+    approve_or_reject_summary,
+    create_summary_version,
+    edit_summary_version,
+    get_latest_summary,
+    list_summary_versions,
+)
 from ..services.transcript_review import apply_transcript_review
 
 router = APIRouter(prefix="/api/v1")
@@ -43,6 +50,34 @@ class SegmentCorrection(BaseModel):
 class TranscriptReviewRequest(BaseModel):
     segments: list[SegmentCorrection] = Field(default_factory=list)
     language: str | None = None
+
+
+class SummaryGenerateRequest(BaseModel):
+    force: bool = False
+
+
+class ActionItemDraft(BaseModel):
+    title: str = Field(min_length=1, max_length=512)
+    details: str | None = None
+    owner_email: str | None = None
+    origin: str = Field(pattern="^(explicit|inferred)$")
+    due_at: str | None = None
+    segment_refs: list[int] = Field(default_factory=list)
+    approval_status: str = Field(default="pending", pattern="^(pending|approved|rejected)$")
+
+
+class SummaryEditRequest(BaseModel):
+    summary_text: str | None = Field(default=None, min_length=1)
+    decisions: list[dict] | None = None
+    action_items: list[ActionItemDraft] | None = None
+
+
+class ApprovalRequest(BaseModel):
+    summary_version_id: UUID
+    decision: str = Field(pattern="^(approve|reject)$")
+    approved_action_item_ids: list[UUID] = Field(default_factory=list)
+    edited_summary_text: str | None = None
+    sync_to_crm: bool = False
 
 
 def _current_user(db: Session, principal: ServicePrincipal) -> UsersRef | None:
@@ -124,6 +159,7 @@ def meeting_detail(
         select(MeetingParticipant).where(MeetingParticipant.meeting_id == meeting.id).order_by(MeetingParticipant.email)
     ).scalars().all()
     transcript = _latest_transcript(db, meeting.id)
+    summary = get_latest_summary(db, meeting.id)
     return {
         "id": str(meeting.id),
         "subject": meeting.subject,
@@ -150,6 +186,7 @@ def meeting_detail(
         }
         if transcript
         else None,
+        "latest_summary": summary,
     }
 
 
@@ -254,3 +291,74 @@ async def meeting_capture(
     _, meeting = _authorize_meeting(db, principal, meeting_id)
     outcome = await attempt_capture(db, settings, meeting, client)
     return {"outcome": outcome, "status": meeting.status, "blocked_code": meeting.blocked_code}
+@router.get("/meetings/{meeting_id}/summaries")
+def meeting_summaries(
+    meeting_id: UUID,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    _, meeting = _authorize_meeting(db, principal, meeting_id)
+    return list_summary_versions(db, meeting.id)
+
+
+@router.post("/meetings/{meeting_id}/summary/generate")
+def generate_meeting_summary(
+    meeting_id: UUID,
+    payload: SummaryGenerateRequest,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    user, meeting = _authorize_meeting(db, principal, meeting_id)
+    return create_summary_version(db, meeting, user.id if user else None, force=payload.force, source="manual")
+
+
+@router.post("/meetings/{meeting_id}/summary/regenerate")
+def regenerate_meeting_summary(
+    meeting_id: UUID,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    user, meeting = _authorize_meeting(db, principal, meeting_id)
+    return create_summary_version(db, meeting, user.id if user else None, force=True, source="regenerate")
+
+
+@router.patch("/meetings/{meeting_id}/summary/{version_id}")
+def edit_meeting_summary(
+    meeting_id: UUID,
+    version_id: UUID,
+    payload: SummaryEditRequest,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    user, meeting = _authorize_meeting(db, principal, meeting_id)
+    return edit_summary_version(
+        db,
+        meeting,
+        version_id,
+        user.id if user else None,
+        summary_text=payload.summary_text,
+        decisions=payload.decisions,
+        action_items=[item.model_dump(exclude_unset=True) for item in payload.action_items] if payload.action_items is not None else None,
+    )
+
+
+@router.post("/meetings/{meeting_id}/approval")
+def approve_meeting_summary(
+    meeting_id: UUID,
+    payload: ApprovalRequest,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    user, meeting = _authorize_meeting(db, principal, meeting_id)
+    return approve_or_reject_summary(
+        db,
+        meeting,
+        payload.summary_version_id,
+        user.id if user else None,
+        decision=payload.decision,
+        approved_action_item_ids=[str(item_id) for item_id in payload.approved_action_item_ids],
+        edited_summary_text=payload.edited_summary_text,
+        sync_to_crm=payload.sync_to_crm,
+        settings=settings,
+    )

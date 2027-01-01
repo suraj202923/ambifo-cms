@@ -16,6 +16,7 @@ from .rate_limit import limiter
 from .routers import (
     admin,
     ai,
+    assistone_integration,
     auth,
     billing,
     config,
@@ -278,6 +279,7 @@ def create_app() -> FastAPI:
     app.include_router(password_vault.router)
     app.include_router(gathering.router)
     app.include_router(gathering.public_router)
+    app.include_router(assistone_integration.router)
 
     @app.middleware("http")
     async def restrict_public_cors(request: Request, call_next):

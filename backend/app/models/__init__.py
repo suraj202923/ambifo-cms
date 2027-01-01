@@ -45,6 +45,7 @@ from .password_vault import (  # noqa: F401, E402
     PasswordVaultEntry,
     PasswordVaultShare,
 )
+from .assistone_integration import CrmTask  # noqa: F401, E402
 from .outlook import OutlookToken, OutlookOAuthState  # noqa: F401, E402
 from .config_model import (  # noqa: F401, E402
     SystemSetting,

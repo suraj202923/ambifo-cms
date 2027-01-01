@@ -34,6 +34,9 @@ class Settings(BaseSettings):
 
     public_base_url: str = "http://127.0.0.1:8000"
     email_csv_dir: str = "storage/email_csv"
+    assistone_api_url: str = ""
+    assistone_api_signing_key: str | None = None
+    assistone_service_signing_key: str | None = None
 
     @property
     def cors_origin_list(self) -> list[str]:
