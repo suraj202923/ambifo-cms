@@ -76,6 +76,8 @@ MeetingAvailability,
   AIConfig,
   MeetingAvailabilityConfig,
   DocusignConfig,
+  AssistOneMeeting,
+  CrmTask,
 } from './types'
 import { api, apiBlob, getToken } from './client'
 
@@ -487,6 +489,14 @@ export const meetingApi = {
   createAvailability: (payload: MeetingAvailabilityCreate) =>
     api<MeetingAvailability>('/api/meetings/availability', { method: 'POST', body: payload }),
   getAvailability: (id: number) => api<MeetingAvailability>(`/api/meetings/availability/${id}`),
+}
+
+export const assistoneApi = {
+  meetings: (customerId: number) =>
+    api<{ customer_id: number; meetings: AssistOneMeeting[] }>(`/api/customers/${customerId}/assistone/meetings`),
+  tasks: (customerId: number) => api<CrmTask[]>(`/api/customers/${customerId}/tasks`),
+  createTask: (customerId: number, payload: { title: string; description?: string | null; owner_email?: string | null; due_at?: string | null }) =>
+    api<CrmTask>(`/api/customers/${customerId}/tasks`, { method: 'POST', body: payload }),
 }
 
 export const publicMeetingApi = {

@@ -887,3 +887,55 @@ export interface DocusignConfig {
   private_key_set: boolean
   enabled: boolean
 }
+
+export interface AssistOneActionItem {
+  id: string
+  title: string
+  details: string | null
+  owner_email: string | null
+  origin: 'explicit' | 'inferred'
+  due_at: string | null
+  segment_refs: number[]
+  approval_status: 'pending' | 'approved' | 'rejected'
+}
+
+export interface AssistOneSummary {
+  id: string
+  meeting_id: string
+  transcript_id: string
+  version: number
+  status: string
+  summary_text: string
+  decisions: Array<{ text: string; segment_refs: number[]; origin: string }>
+  action_items: AssistOneActionItem[]
+  model_ref: string | null
+  prompt_version: string | null
+  approved_at: string | null
+}
+
+export interface AssistOneMeeting {
+  meeting_id: string
+  subject: string | null
+  start_at: string | null
+  end_at: string | null
+  status: string
+  approved_summary: AssistOneSummary | null
+}
+
+export interface CrmTask {
+  id: number
+  customer_id: number
+  title: string
+  description: string | null
+  status: string
+  owner_user_id: number | null
+  due_at: string | null
+  source: string
+  source_meeting_id: string | null
+  source_version_id: string | null
+  source_action_item_id: string | null
+  idempotency_key: string
+  approved_by: string | null
+  created_by: number | null
+  created_at: string | null
+}

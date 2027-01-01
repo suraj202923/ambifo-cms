@@ -80,6 +80,10 @@ class ApprovalRequest(BaseModel):
     sync_to_crm: bool = False
 
 
+class CrmLinkRequest(BaseModel):
+    crm_customer_id: int = Field(gt=0)
+
+
 def _current_user(db: Session, principal: ServicePrincipal) -> UsersRef | None:
     return db.execute(select(UsersRef).where(UsersRef.crm_user_id == principal.crm_user_id)).scalar_one_or_none()
 
@@ -362,3 +366,34 @@ def approve_meeting_summary(
         sync_to_crm=payload.sync_to_crm,
         settings=settings,
     )
+
+
+@router.post("/meetings/{meeting_id}/crm-link")
+def link_meeting_to_crm(
+    meeting_id: UUID,
+    payload: CrmLinkRequest,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    user, meeting = _authorize_meeting(db, principal, meeting_id)
+    if not principal.is_admin and payload.crm_customer_id not in principal.assignee_customer_ids:
+        raise AssistOneError("FORBIDDEN", "Customer access denied", 403)
+    link = db.execute(select(CrmMeetingLink).where(CrmMeetingLink.meeting_id == meeting.id)).scalar_one_or_none()
+    if link is None:
+        link = CrmMeetingLink(meeting_id=meeting.id, crm_customer_id=payload.crm_customer_id, match_method="manual")
+        db.add(link)
+        action = "crm_meeting_linked"
+    else:
+        link.crm_customer_id = payload.crm_customer_id
+        link.match_method = "manual"
+        action = "crm_meeting_link_updated"
+    _audit(
+        db,
+        user.id if user else None,
+        "crm_meeting_link",
+        meeting.id,
+        action,
+        {"meeting_id": str(meeting.id), "crm_customer_id": payload.crm_customer_id},
+    )
+    db.commit()
+    return {"meeting_id": str(meeting.id), "crm_customer_id": payload.crm_customer_id, "match_method": "manual"}

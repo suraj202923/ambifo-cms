@@ -6,11 +6,12 @@ import {
   ArrowLeft,
   Banknote,
   Boxes,
+  Bot,
   Briefcase,
   Building2,
   Calculator,
-  ClipboardList,
   CalendarClock,
+  CheckCircle2,
   Clock3,
   Cloud,
   CreditCard,
@@ -34,6 +35,7 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  Save,
   Tag,
   Trash2,
   Truck,
@@ -41,7 +43,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { billingApi, billingProfileFromCustomer, customerApi, documentApi } from '../api'
+import { assistoneApi, billingApi, billingProfileFromCustomer, customerApi, documentApi } from '../api'
 import { DOCUMENT_TYPES } from '../api/types'
 import type { CustomerCreate, DocumentType, History as HistoryEntry } from '../api/types'
 import {
@@ -61,7 +63,7 @@ import {
   Spinner,
 } from '../components/ui'
 
-type Tab = 'details' | 'documents' | 'financials' | 'history'
+type Tab = 'details' | 'documents' | 'financials' | 'history' | 'assistone'
 
 function BillMrrUpload({ customerId }: { customerId: number }) {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -203,6 +205,7 @@ export default function CustomerDetailPage() {
     { key: 'documents', label: 'Documents', icon: FileText },
     { key: 'financials', label: 'Financials', icon: Banknote },
     { key: 'history', label: 'History', icon: HistoryIcon },
+    { key: 'assistone', label: 'AssistOne', icon: Bot },
   ]
 
   return (
