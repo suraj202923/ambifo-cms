@@ -1,4 +1,6 @@
-﻿from fastapi import APIRouter, Depends, Query
+﻿from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -7,6 +9,7 @@ from ..database import get_db
 from ..errors import AssistOneError
 from ..models import AuditEvent, CrmSyncQueue, Meeting, SummaryVersion, Transcript
 from ..security.service_auth import ServicePrincipal, get_service_principal
+from ..services.monitoring import render_prometheus_metrics
 from ..services.retention import purge_expired_data
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
@@ -17,13 +20,7 @@ def _require_admin(principal: ServicePrincipal) -> None:
         raise AssistOneError("FORBIDDEN", "Admin access required", 403)
 
 
-@router.get("/metrics")
-def metrics(
-    principal: ServicePrincipal = Depends(get_service_principal),
-    db: Session = Depends(get_db),
-    settings: Settings = Depends(get_settings),
-):
-    _require_admin(principal)
+def _collect_metrics(db: Session, settings: Settings) -> dict:
     by_status = {row[0]: row[1] for row in db.execute(select(Meeting.status, func.count()).group_by(Meeting.status)).all()}
     return {
         "environment": settings.environment,
@@ -34,7 +31,39 @@ def metrics(
         "sync_queue_pending": db.query(CrmSyncQueue).filter(CrmSyncQueue.status == "queued").count(),
         "sync_queue_failed": db.query(CrmSyncQueue).filter(CrmSyncQueue.status == "failed").count(),
         "audit_events_total": db.query(AuditEvent).count(),
+        "capture_blocked_recent": _recent_audit_count(db, "capture_blocked"),
+        "capture_failed_recent": _recent_audit_count(db, "capture_failed"),
     }
+
+
+def _recent_audit_count(db: Session, action: str, minutes: int = 15) -> int:
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).replace(tzinfo=None)
+    return (
+        db.query(AuditEvent)
+        .filter(AuditEvent.action == action, AuditEvent.occurred_at >= cutoff)
+        .count()
+    )
+
+
+@router.get("/metrics")
+def metrics(
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    _require_admin(principal)
+    return _collect_metrics(db, settings)
+
+
+@router.get("/metrics/prometheus")
+def prometheus_metrics(
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    _require_admin(principal)
+    payload = render_prometheus_metrics(_collect_metrics(db, settings))
+    return Response(content=payload, media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
 @router.get("/audits")
