@@ -20,6 +20,11 @@ export default function AssistOnePage() {
     onSuccess: () => { setError(null); qc.invalidateQueries({ queryKey: ['assistone-meetings'] }) },
     onError: (e) => setError(e instanceof Error ? e.message : 'Failed to link meeting'),
   })
+  const connect = useMutation({
+    mutationFn: () => assistoneApi.connect(),
+    onSuccess: () => { setError(null); void statusQuery.refetch() },
+    onError: (e) => setError(e instanceof Error ? e.message : 'Failed to connect CRM to AssistOne'),
+  })
 
   const selectedCustomer = useMemo(() => customers.data?.find((c) => String(c.id) === customerId), [customers.data, customerId])
 
@@ -63,6 +68,7 @@ export default function AssistOnePage() {
             </Field>
           </div>
           <Button variant="outline" icon={<RefreshCw size={14} />} onClick={() => { void meetings.refetch(); void statusQuery.refetch() }}>Refresh</Button>
+          <Button variant="primary" icon={<Link2 size={14} />} disabled={!statusQuery.data?.configured || connect.isPending} onClick={() => connect.mutate()}>{connect.isPending ? 'Connecting...' : 'Connect CRM user'}</Button>
         </div>
         {error && <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">{error}</div>}
         {!statusQuery.data?.configured ? (

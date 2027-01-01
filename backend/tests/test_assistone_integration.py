@@ -231,3 +231,32 @@ class AssistOneCrmIntegrationTests(unittest.TestCase):
         self.assertEqual(captured["url"], "http://assistone.example.test/api/v1/meetings")
         self.assertEqual(captured["params"], {"status": "APPROVED"})
         self.assertTrue(captured["headers"]["Authorization"].startswith("Bearer "))
+
+    def test_connect_and_approved_summary_proxy(self):
+        captured = {}
+
+        def fake_post(url, *, headers, json, timeout):
+            captured["connect_url"] = url
+            captured["connect_json"] = json
+            return type("R", (), {"status_code": 200, "json": lambda self: {"user_ref_id": "u1", "crm_user_id": 1, "consent_status": "delegated"}})()
+
+        with patch("app.routers.assistone_integration.httpx.post", side_effect=fake_post):
+            resp = self.client.post("/api/assistone/connect", headers=self.user_headers("owner"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(captured["connect_json"]["crm_user_id"], self.owner_id)
+
+        def fake_request(method, url, *, headers, json=None, timeout):
+            captured["method"] = method
+            captured["url"] = url
+            return type("R", (), {"status_code": 200, "json": lambda self: {"meeting_id": "m1", "version": 1, "summary_text": "ok", "action_items": []}})()
+
+        with patch("app.routers.assistone_integration.httpx.request", side_effect=fake_request):
+            resp = self.client.get(f"/api/customers/{self.customer_id}/assistone/meetings/m1/approved", headers=self.user_headers("owner"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["meeting_id"], "m1")
+        with self.factory() as db:
+            histories = db.query(OpportunityHistory).filter(
+                OpportunityHistory.customer_id == self.customer_id,
+                OpportunityHistory.action == "assistone_approved_summary_viewed",
+            ).all()
+            self.assertEqual(len(histories), 1)

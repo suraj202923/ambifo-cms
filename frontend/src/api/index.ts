@@ -498,6 +498,8 @@ export const assistoneApi = {
   listMeetings: (status?: string) => api<AssistOneMeetingRow[]>(`/api/assistone/meetings${status ? `?status=${encodeURIComponent(status)}` : ''}`),
   meetings: (customerId: number) =>
     api<{ customer_id: number; meetings: AssistOneMeeting[] }>(`/api/customers/${customerId}/assistone/meetings`),
+  approved: (customerId: number, meetingId: string) =>
+    api<{ meeting_id: string; version_id: string; version: number; summary_text: string; action_items: Array<{ id: string; title: string; details: string | null; owner_email: string | null; due_at: string | null; idempotency_key: string; approval_status: string }> }>(`/api/customers/${customerId}/assistone/meetings/${meetingId}/approved`),
   tasks: (customerId: number) => api<CrmTask[]>(`/api/customers/${customerId}/tasks`),
   createTask: (customerId: number, payload: { title: string; description?: string | null; owner_email?: string | null; due_at?: string | null }) =>
     api<CrmTask>(`/api/customers/${customerId}/tasks`, { method: 'POST', body: payload }),
@@ -505,6 +507,7 @@ export const assistoneApi = {
     api<{ crm_customer_id: number; summary_recorded: boolean; results: Record<string, { task_id: number | null; created: boolean }> }>(`/api/customers/${customerId}/assistone/tasks`, { method: 'POST', body: payload }),
   linkMeeting: (meetingId: string, crmCustomerId: number) =>
     api<{ meeting_id: string; crm_customer_id: number; match_method: string }>(`/api/assistone/meetings/${meetingId}/crm-link`, { method: 'POST', body: { crm_customer_id: crmCustomerId } }),
+  connect: () => api<{ user_ref_id: string; crm_user_id: number; consent_status: string }>('/api/assistone/connect', { method: 'POST', body: {} }),
 }
 
 export const publicMeetingApi = {

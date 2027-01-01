@@ -250,6 +250,33 @@ def assistone_meetings(
     return data if isinstance(data, list) else []
 
 
+@router.post("/assistone/connect")
+def assistone_connect(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    token = crm_service_token(
+        {
+            "crm_user_id": current_user.id,
+            "email": current_user.email,
+            "is_admin": current_user.is_admin,
+            "assignee_customer_ids": [c[0] for c in db.query(Customer.id).filter(Customer.assign_to_user_id == current_user.id).all()] if not current_user.is_admin else [],
+        },
+        settings,
+    )
+    if not token or not settings.assistone_api_url:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="AssistOne integration not configured")
+    url = f"{settings.assistone_api_url.rstrip('/')}/api/v1/integrations/crm/connect"
+    try:
+        response = httpx.post(url, headers={"Authorization": f"Bearer {token}"}, json={"crm_user_id": current_user.id, "email": current_user.email, "consent_status": "delegated"}, timeout=10.0)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="AssistOne unreachable") from exc
+    if response.status_code >= 400:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="AssistOne request failed")
+    return response.json()
+
+
 @router.get("/customers/{customer_id}/assistone/meetings")
 def customer_assistone_meetings(
     customer_id: int,
@@ -309,5 +336,34 @@ def link_assistone_meeting(
         actor=current_user,
         action="assistone_meeting_linked",
         summary=f"Linked AssistOne meeting {meeting_id} to customer.",
+    )
+    return data
+
+
+@router.get("/customers/{customer_id}/assistone/meetings/{meeting_id}/approved")
+def customer_assistone_meeting_approved(
+    customer_id: int,
+    meeting_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    customer = db.get(Customer, customer_id)
+    if not customer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found")
+    assert_customer_access(db, current_user, customer)
+    data = _assistone_request(
+        "GET",
+        f"/api/v1/integrations/crm/meetings/{meeting_id}/approved",
+        current_user,
+        customer,
+        settings,
+    )
+    _record_assistone_access(
+        db,
+        customer_id=customer.id,
+        actor=current_user,
+        action="assistone_approved_summary_viewed",
+        summary=f"Viewed approved AssistOne summary for meeting {meeting_id}.",
     )
     return data
