@@ -14,9 +14,9 @@ from ..schemas.outlook import (
     FreeBusySlotOut,
     OutlookAuthUrl,
     OutlookStatus,
+    SuggestedSlot,
     SuggestRequest,
     SuggestResult,
-    SuggestedSlot,
 )
 from ..services import outlook as outlook_service
 
@@ -29,7 +29,7 @@ def outlook_status(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return outlook_service.status(db, current_user)
+    return outlook_service.get_status(db, current_user)
 
 
 @router.get("/auth/url", response_model=OutlookAuthUrl)
@@ -64,6 +64,7 @@ def oauth_callback(
     db: Session = Depends(get_db),
 ):
     from fastapi.responses import RedirectResponse
+
     from ..config import settings
 
     frontend = f"{settings.frontend_url.rstrip('/')}/meetings"
@@ -150,7 +151,7 @@ def suggest_slots(
                     candidates.append(candidate)
         day += timedelta(days=1)
     slots: list[SuggestedSlot] = []
-    for index, start in enumerate(candidates[: payload.count * 2]):
+    for start in candidates[: payload.count * 2]:
         end = start + timedelta(minutes=payload.duration_min)
         busy = (
             outlook_service.get_free_busy(db, current_user, payload.attendees, start, end)

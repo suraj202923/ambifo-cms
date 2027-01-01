@@ -45,14 +45,11 @@ def customer_meetings(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     _authorize_customer(principal, customer_id)
-    user = _current_user_ref(db, principal)
     links = db.execute(select(CrmMeetingLink).where(CrmMeetingLink.crm_customer_id == customer_id)).scalars().all()
     meeting_ids = [link.meeting_id for link in links]
     if not meeting_ids:
         return {"customer_id": customer_id, "meetings": []}
     meetings = db.execute(select(Meeting).where(Meeting.id.in_(meeting_ids))).scalars().all()
-    if not principal.is_admin and user is not None:
-        meetings = [row for row in meetings if row.user_ref_id == user.id]
     items = []
     for meeting in meetings:
         approved = db.execute(

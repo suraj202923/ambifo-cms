@@ -12,6 +12,7 @@ import {
   Calculator,
   CalendarClock,
   CheckCircle2,
+  ClipboardList,
   Clock3,
   Cloud,
   CreditCard,
@@ -35,7 +36,6 @@ import {
   Phone,
   Plus,
   RefreshCw,
-  Save,
   Tag,
   Trash2,
   Truck,
@@ -308,6 +308,7 @@ export default function CustomerDetailPage() {
         {tab === 'documents' && <DocumentsTab customerId={customerId} />}
         {tab === 'financials' && <FinancialsTab customerId={customerId} />}
         {tab === 'history' && <HistoryTab customerId={customerId} />}
+        {tab === 'assistone' && <AssistOneTab customerId={customerId} />}
       </div>
 
       {editing && form && (
@@ -1450,6 +1451,131 @@ function FinancialsTab({ customerId }: { customerId: number }) {
             {saveMutation.isPending ? 'Saving…' : 'Save financials'}
           </Button>
         </div>
+      </Panel>
+    </div>
+  )
+}
+function AssistOneTab({ customerId }: { customerId: number }) {
+  const queryClient = useQueryClient()
+  const [title, setTitle] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const meetings = useQuery({
+    queryKey: ['assistone-meetings', customerId],
+    queryFn: () => assistoneApi.meetings(customerId),
+  })
+  const tasks = useQuery({
+    queryKey: ['crm-tasks', customerId],
+    queryFn: () => assistoneApi.tasks(customerId),
+  })
+  const createTask = useMutation({
+    mutationFn: () => assistoneApi.createTask(customerId, { title: title.trim() }),
+    onSuccess: () => {
+      setTitle('')
+      setError(null)
+      queryClient.invalidateQueries({ queryKey: ['crm-tasks', customerId] })
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : 'Could not create task'),
+  })
+  const createFromActionItem = useMutation({
+    mutationFn: (payload: { meetingId: string; versionId: string; item: { id: string; title: string; details: string | null; owner_email: string | null; due_at: string | null } }) =>
+      assistoneApi.createTaskFromAction(customerId, {
+        source_meeting_id: payload.meetingId,
+        summary_version_id: payload.versionId,
+        crm_customer_id: customerId,
+        action_items: [{
+          idempotency_key: `action_item:${payload.item.id}`,
+          title: payload.item.title,
+          description: payload.item.details,
+          owner_email: payload.item.owner_email,
+          due_at: payload.item.due_at,
+        }],
+      }),
+    onSuccess: () => {
+      setError(null)
+      queryClient.invalidateQueries({ queryKey: ['crm-tasks', customerId] })
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : 'Could not create task from action item'),
+  })
+
+  return (
+    <div className="space-y-6">
+      <Panel className="scroll-fade">
+        <PanelTitle><Bot size={15} className="text-brand-teal" /> AssistOne meeting history</PanelTitle>
+        {meetings.isLoading ? <Spinner label="Loading AssistOne meetings" /> : meetings.isError ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            AssistOne meetings are unavailable. Check AssistOne API configuration and permissions.
+          </div>
+        ) : !meetings.data?.meetings.length ? (
+          <EmptyState message="No approved AssistOne meetings linked to this customer yet" />
+        ) : (
+          <div className="space-y-3">
+            {meetings.data.meetings.map((m) => (
+              <div key={m.meeting_id} className="rounded-xl border border-slate-200 p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-display text-sm font-bold text-navy-900">{m.subject || 'Untitled meeting'}</span>
+                  <Badge tone="teal">{m.status}</Badge>
+                  {m.start_at && <span className="text-xs text-slate-400">{new Date(m.start_at).toLocaleString()}</span>}
+                </div>
+                {m.approved_summary ? (
+                  <div className="mt-3 space-y-2">
+                    <p className="text-sm whitespace-pre-wrap text-slate-700">{m.approved_summary.summary_text}</p>
+                    {m.approved_summary.action_items.length > 0 && (
+                      <div className="space-y-1">
+                        {m.approved_summary.action_items.map((item) => {
+                          const linked = (tasks.data ?? []).some((t) => t.source_action_item_id === item.id)
+                          return (
+                            <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                              <span className="font-semibold text-slate-800">{item.title}</span>
+                              {item.owner_email ? <span>owner: {item.owner_email}</span> : null}
+                              {item.due_at ? <span>due: {new Date(item.due_at).toLocaleString()}</span> : null}
+                              <span className="text-slate-400">({item.origin})</span>
+                              <button
+                                type="button"
+                                disabled={linked || createFromActionItem.isPending}
+                                onClick={() => m.approved_summary && createFromActionItem.mutate({ meetingId: m.meeting_id, versionId: m.approved_summary.id, item })}
+                                className="ml-auto rounded-md border border-slate-200 px-2 py-1 font-semibold text-slate-700 hover:bg-white disabled:opacity-50"
+                              >
+                                {linked ? 'Task created' : 'Create CRM task'}
+                              </button>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : <p className="mt-2 text-sm text-slate-400">No approved summary yet.</p>}
+              </div>
+            ))}
+          </div>
+        )}
+      </Panel>
+
+      <Panel className="scroll-fade" style={{ animationDelay: '0.05s' }}>
+        <PanelTitle><CheckCircle2 size={15} className="text-brand-teal" /> CRM tasks from AssistOne/manual</PanelTitle>
+        <div className="mb-4 flex flex-col gap-2 sm:flex-row">
+          <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a manual follow-up task" />
+          <Button icon={<Plus size={14} />} disabled={createTask.isPending || !title.trim()} onClick={() => { setError(null); createTask.mutate() }}>
+            {createTask.isPending ? 'Adding...' : 'Add task'}
+          </Button>
+        </div>
+        {error && <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">{error}</div>}
+        {tasks.isLoading ? <Spinner label="Loading tasks" /> : !tasks.data?.length ? (
+          <EmptyState message="No tasks for this customer yet" />
+        ) : (
+          <div className="space-y-2">
+            {tasks.data.map((task) => (
+              <div key={task.id} className="rounded-xl border border-slate-200 px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-display text-sm font-bold text-navy-900">{task.title}</span>
+                  <Badge tone={task.source === 'assistone' ? 'teal' : 'neutral'}>{task.source}</Badge>
+                  <Badge tone="neutral">{task.status}</Badge>
+                  {task.due_at && <span className="text-xs text-slate-400">due {new Date(task.due_at).toLocaleString()}</span>}
+                </div>
+                {task.description && <p className="mt-1 text-sm text-slate-600">{task.description}</p>}
+              </div>
+            ))}
+          </div>
+        )}
       </Panel>
     </div>
   )

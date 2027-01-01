@@ -1,11 +1,10 @@
 import base64
 import hashlib
-import secrets
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from ..models.outlook import OutlookToken
@@ -112,7 +111,7 @@ def exchange_code(db: Session, user: User, state_row, code: str) -> OutlookToken
     return record
 
 
-def status(db: Session, user: User) -> OutlookStatus:
+def get_status(db: Session, user: User) -> OutlookStatus:
     record = db.query(OutlookToken).filter(OutlookToken.user_id == user.id).first()
     return OutlookStatus(
         connected=record is not None,

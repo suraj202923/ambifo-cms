@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session, selectinload
 from ..database import get_db
 from ..deps import get_current_user, require_admin
 from ..models.crm import Customer
-from ..models.manage_services import ServiceAuditLog
 from ..models.discovery import (
     DiscoveryAnswer,
     DiscoveryAssessment,
@@ -33,6 +32,7 @@ from ..models.discovery import (
     DiscoveryWorkload,
     DiscoveryWorkloadScore,
 )
+from ..models.manage_services import ServiceAuditLog
 from ..models.user import User
 from ..schemas.discovery import (
     DiscoveryAnswerBulk,

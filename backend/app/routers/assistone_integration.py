@@ -38,7 +38,7 @@ class AssistOneSyncIn(BaseModel):
     source_meeting_id: str | None = None
     summary_version_id: str | None = None
     crm_customer_id: int
-    approved_by: int
+    approved_by: int | None = None
     summary_text: str | None = None
     action_items: list[AssistOneActionItemIn] = Field(default_factory=list)
 
@@ -139,7 +139,8 @@ def create_assistone_task_from_crm(
     if not customer:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found")
     assert_customer_access(db, current_user, customer)
-    if payload.crm_customer_id != customer_id or payload.approved_by != current_user.id:
+    approved_by = payload.approved_by if payload.approved_by is not None else current_user.id
+    if payload.crm_customer_id != customer_id or approved_by != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid customer or approver")
     return apply_assistone_sync(
         db,
