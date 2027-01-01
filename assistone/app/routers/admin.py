@@ -1,4 +1,4 @@
-﻿from fastapi import APIRouter, Depends
+﻿from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -37,6 +37,28 @@ def metrics(
     }
 
 
+@router.get("/audits")
+def audits(
+    limit: int = Query(default=100, ge=1, le=500),
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+):
+    _require_admin(principal)
+    rows = db.execute(select(AuditEvent).order_by(AuditEvent.occurred_at.desc()).limit(limit)).scalars().all()
+    return [
+        {
+            "id": str(row.id),
+            "action": row.action,
+            "entity_type": row.entity_type,
+            "entity_id": str(row.entity_id) if row.entity_id else None,
+            "actor_user_ref_id": str(row.actor_user_ref_id) if row.actor_user_ref_id else None,
+            "metadata": row.metadata_json,
+            "occurred_at": row.occurred_at.isoformat() if row.occurred_at else None,
+        }
+        for row in rows
+    ]
+
+
 @router.post("/retention/purge")
 def retention_purge(
     principal: ServicePrincipal = Depends(get_service_principal),
@@ -44,4 +66,5 @@ def retention_purge(
     settings: Settings = Depends(get_settings),
 ):
     _require_admin(principal)
-    return purge_expired_data(db, settings)
+    result = purge_expired_data(db, settings)
+    return result

@@ -44,11 +44,13 @@ class AdminTests(unittest.TestCase):
         token = sign_service_jwt({"crm_user_id": 1, "email": "owner@ambifo.com", "is_admin": is_admin, "assignee_customer_ids": []}, self.settings.service_signing_key.get_secret_value())
         return {"Authorization": f"Bearer {token}"}
 
-    def test_metrics_requires_admin(self):
+    def test_metrics_and_audits_require_admin(self):
         self.assertEqual(self.client.get("/api/v1/admin/metrics", headers=self.headers(is_admin=False)).status_code, 403)
         ok = self.client.get("/api/v1/admin/metrics", headers=self.headers(is_admin=True))
         self.assertEqual(ok.status_code, 200)
         self.assertIn("meetings_total", ok.json())
+        denied = self.client.get("/api/v1/admin/audits", headers=self.headers(is_admin=False))
+        self.assertEqual(denied.status_code, 403)
 
     def test_retention_purge_admin_only(self):
         with self.factory() as db:
@@ -63,6 +65,9 @@ class AdminTests(unittest.TestCase):
         ok = self.client.post("/api/v1/admin/retention/purge", headers=self.headers(is_admin=True))
         self.assertEqual(ok.status_code, 200)
         self.assertEqual(ok.json()["deleted_meetings"], 1)
+        audits = self.client.get("/api/v1/admin/audits", headers=self.headers(is_admin=True))
+        self.assertEqual(audits.status_code, 200)
+        self.assertTrue(any(row["action"] == "meeting_retention_purged" for row in audits.json()))
 
 
 if __name__ == "__main__":
