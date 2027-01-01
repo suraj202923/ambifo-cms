@@ -177,3 +177,37 @@ class Phase8IntegrationTests(unittest.TestCase):
                 self.assertEqual(user.crm_user_id, 9)
         finally:
             harness.close()
+
+    def test_manual_crm_link_and_delete_meeting(self):
+        harness = self._harness()
+        try:
+            meeting_id = self._captured(harness)
+            owner = harness.headers(assignee_customer_ids=[1042])
+            other = harness.headers(crm_user_id=2, email="other@ambifo.com", is_admin=False, assignee_customer_ids=[999])
+
+            denied = harness.client.post(
+                f"/api/v1/meetings/{meeting_id}/crm-link",
+                json={"crm_customer_id": 1042},
+                headers=other,
+            )
+            self.assertEqual(denied.status_code, 403)
+
+            linked = harness.client.post(
+                f"/api/v1/meetings/{meeting_id}/crm-link",
+                json={"crm_customer_id": 1042},
+                headers=owner,
+            )
+            self.assertEqual(linked.status_code, 200)
+            self.assertEqual(linked.json()["crm_customer_id"], 1042)
+
+            denied_delete = harness.client.delete(f"/api/v1/meetings/{meeting_id}", headers=other)
+            self.assertEqual(denied_delete.status_code, 403)
+
+            deleted = harness.client.delete(f"/api/v1/meetings/{meeting_id}", headers=owner)
+            self.assertEqual(deleted.status_code, 204)
+            self.assertEqual(harness.client.get(f"/api/v1/meetings/{meeting_id}", headers=owner).status_code, 404)
+            with harness.factory() as db:
+                audits = db.execute(select(AuditEvent).where(AuditEvent.action == "meeting_deleted")).scalars().all()
+                self.assertEqual(len(audits), 1)
+        finally:
+            harness.close()

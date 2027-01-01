@@ -49,13 +49,20 @@ class Phase4Harness:
         self.app.dependency_overrides[get_http_client] = override_http_client
         self.client = TestClient(self.app)
 
-    def headers(self, crm_user_id: int = 1, is_admin: bool = False) -> dict[str, str]:
+    def headers(
+        self,
+        crm_user_id: int = 1,
+        is_admin: bool = False,
+        *,
+        email: str = "owner@ambifo.com",
+        assignee_customer_ids: list[int] | None = None,
+    ) -> dict[str, str]:
         token = sign_service_jwt(
             {
                 "crm_user_id": crm_user_id,
-                "email": "owner@ambifo.com",
+                "email": email,
                 "is_admin": is_admin,
-                "assignee_customer_ids": [],
+                "assignee_customer_ids": assignee_customer_ids or [],
             },
             self.settings.service_signing_key.get_secret_value(),
         )

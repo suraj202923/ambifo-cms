@@ -11,9 +11,12 @@ from ..config import Settings, get_settings
 from ..database import get_db
 from ..errors import AssistOneError
 from ..models import (
+    ActionItem,
     CrmMeetingLink,
+    CrmSyncQueue,
     Meeting,
     MeetingParticipant,
+    SummaryVersion,
     Transcript,
     TranscriptSegment,
     UsersRef,
@@ -380,12 +383,18 @@ def link_meeting_to_crm(
         raise AssistOneError("FORBIDDEN", "Customer access denied", 403)
     link = db.execute(select(CrmMeetingLink).where(CrmMeetingLink.meeting_id == meeting.id)).scalar_one_or_none()
     if link is None:
-        link = CrmMeetingLink(meeting_id=meeting.id, crm_customer_id=payload.crm_customer_id, match_method="manual")
+        link = CrmMeetingLink(
+            meeting_id=meeting.id,
+            crm_customer_id=payload.crm_customer_id,
+            match_method="manual",
+            linked_by_user_ref_id=user.id if user else None,
+        )
         db.add(link)
         action = "crm_meeting_linked"
     else:
         link.crm_customer_id = payload.crm_customer_id
         link.match_method = "manual"
+        link.linked_by_user_ref_id = user.id if user else None
         action = "crm_meeting_link_updated"
     _audit(
         db,
@@ -397,3 +406,34 @@ def link_meeting_to_crm(
     )
     db.commit()
     return {"meeting_id": str(meeting.id), "crm_customer_id": payload.crm_customer_id, "match_method": "manual"}
+
+
+@router.delete("/meetings/{meeting_id}", status_code=204)
+def delete_meeting(
+    meeting_id: UUID,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> None:
+    user, meeting = _authorize_meeting(db, principal, meeting_id)
+    summary_ids = db.execute(select(SummaryVersion.id).where(SummaryVersion.meeting_id == meeting.id)).scalars().all()
+    transcript_ids = db.execute(select(Transcript.id).where(Transcript.meeting_id == meeting.id)).scalars().all()
+    if summary_ids:
+        db.query(ActionItem).filter(ActionItem.summary_version_id.in_(summary_ids)).delete(synchronize_session=False)
+        db.query(CrmSyncQueue).filter(CrmSyncQueue.summary_version_id.in_(summary_ids)).delete(synchronize_session=False)
+    db.query(CrmSyncQueue).filter(CrmSyncQueue.meeting_id == meeting.id).delete(synchronize_session=False)
+    if transcript_ids:
+        db.query(TranscriptSegment).filter(TranscriptSegment.transcript_id.in_(transcript_ids)).delete(synchronize_session=False)
+    db.query(SummaryVersion).filter(SummaryVersion.meeting_id == meeting.id).delete(synchronize_session=False)
+    db.query(Transcript).filter(Transcript.meeting_id == meeting.id).delete(synchronize_session=False)
+    db.query(CrmMeetingLink).filter(CrmMeetingLink.meeting_id == meeting.id).delete(synchronize_session=False)
+    db.query(MeetingParticipant).filter(MeetingParticipant.meeting_id == meeting.id).delete(synchronize_session=False)
+    _audit(
+        db,
+        user.id if user else None,
+        "meeting",
+        meeting.id,
+        "meeting_deleted",
+        {"meeting_id": str(meeting.id), "deleted_by": principal.crm_user_id},
+    )
+    db.delete(meeting)
+    db.commit()
