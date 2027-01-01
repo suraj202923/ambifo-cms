@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..config import Settings, get_settings
 from ..database import get_db
 from ..deps import get_current_user
-from ..models.crm import Customer
+from ..models.crm import Customer, OpportunityHistory
 from ..models.user import User
 from ..services.assistone_auth import crm_service_token, verify_assistone_service_token
 from .assistone_tasks import (
@@ -24,6 +25,58 @@ from .assistone_tasks import (
 router = APIRouter(prefix="/api", tags=["assistone-integration"])
 
 logger = logging.getLogger(__name__)
+
+
+def _crm_claims(user: User, customer: Customer) -> dict[str, Any]:
+    return {
+        "crm_user_id": user.id,
+        "email": user.email,
+        "is_admin": user.is_admin,
+        "assignee_customer_ids": [customer.id] if customer.assign_to_user_id == user.id else [],
+    }
+
+
+def _assistone_request(
+    method: str,
+    path: str,
+    user: User,
+    customer: Customer,
+    settings: Settings,
+    *,
+    json_body: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    token = crm_service_token(_crm_claims(user, customer), settings)
+    if not token:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="AssistOne integration not configured")
+    url = f"{settings.assistone_api_url.rstrip('/')}{path}"
+    try:
+        response = httpx.request(method, url, headers={"Authorization": f"Bearer {token}"}, json=json_body, timeout=10.0)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="AssistOne unreachable") from exc
+    if response.status_code >= 400:
+        detail = "AssistOne request failed"
+        try:
+            body = response.json()
+            detail = body.get("error", {}).get("message") or body.get("detail") or detail
+        except Exception:
+            pass
+        mapped = status.HTTP_403_FORBIDDEN if response.status_code == 403 else status.HTTP_502_BAD_GATEWAY
+        raise HTTPException(status_code=mapped, detail=detail)
+    return response.json()
+
+
+def _record_assistone_access(db: Session, *, customer_id: int, actor: User, action: str, summary: str) -> None:
+    db.add(
+        OpportunityHistory(
+            customer_id=customer_id,
+            changed_by=f"AssistOne:{actor.username}",
+            action=action,
+            tag_name="assistone",
+            changes_summary=summary[:6000],
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        )
+    )
+    db.commit()
 
 
 class AssistOneActionItemIn(BaseModel):
@@ -164,22 +217,53 @@ def customer_assistone_meetings(
     if not customer:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found")
     assert_customer_access(db, current_user, customer)
-    token = crm_service_token(
-        {
-            "crm_user_id": current_user.id,
-            "email": current_user.email,
-            "is_admin": current_user.is_admin,
-            "assignee_customer_ids": [customer_id] if customer.assign_to_user_id == current_user.id else [],
-        },
+    data = _assistone_request(
+        "GET",
+        f"/api/v1/integrations/crm/customers/{customer_id}/meetings",
+        current_user,
+        customer,
         settings,
     )
-    if not token:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="AssistOne integration not configured")
-    url = f"{settings.assistone_api_url.rstrip('/')}/api/v1/integrations/crm/customers/{customer_id}/meetings"
-    try:
-        response = httpx.get(url, headers={"Authorization": f"Bearer {token}"}, timeout=10.0)
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="AssistOne unreachable") from exc
-    if response.status_code >= 400:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="AssistOne request failed")
-    return response.json()
+    meeting_count = len(data.get("meetings", [])) if isinstance(data, dict) else 0
+    _record_assistone_access(
+        db,
+        customer_id=customer.id,
+        actor=current_user,
+        action="assistone_meetings_viewed",
+        summary=f"Viewed AssistOne meeting history ({meeting_count} meeting(s)).",
+    )
+    return data
+
+
+class CrmLinkRequest(BaseModel):
+    crm_customer_id: int
+
+
+@router.post("/assistone/meetings/{meeting_id}/crm-link")
+def link_assistone_meeting(
+    meeting_id: str,
+    payload: CrmLinkRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    customer = db.get(Customer, payload.crm_customer_id)
+    if not customer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found")
+    assert_customer_access(db, current_user, customer)
+    data = _assistone_request(
+        "POST",
+        f"/api/v1/meetings/{meeting_id}/crm-link",
+        current_user,
+        customer,
+        settings,
+        json_body={"crm_customer_id": payload.crm_customer_id},
+    )
+    _record_assistone_access(
+        db,
+        customer_id=customer.id,
+        actor=current_user,
+        action="assistone_meeting_linked",
+        summary=f"Linked AssistOne meeting {meeting_id} to customer.",
+    )
+    return data
