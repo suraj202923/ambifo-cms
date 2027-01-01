@@ -77,6 +77,8 @@ MeetingAvailability,
   MeetingAvailabilityConfig,
   DocusignConfig,
   AssistOneMeeting,
+  AssistOneMeetingRow,
+  AssistOneStatus,
   CrmTask,
 } from './types'
 import { api, apiBlob, getToken } from './client'
@@ -492,6 +494,8 @@ export const meetingApi = {
 }
 
 export const assistoneApi = {
+  status: () => api<AssistOneStatus>('/api/assistone/status'),
+  listMeetings: (status?: string) => api<AssistOneMeetingRow[]>(`/api/assistone/meetings${status ? `?status=${encodeURIComponent(status)}` : ''}`),
   meetings: (customerId: number) =>
     api<{ customer_id: number; meetings: AssistOneMeeting[] }>(`/api/customers/${customerId}/assistone/meetings`),
   tasks: (customerId: number) => api<CrmTask[]>(`/api/customers/${customerId}/tasks`),
@@ -499,6 +503,8 @@ export const assistoneApi = {
     api<CrmTask>(`/api/customers/${customerId}/tasks`, { method: 'POST', body: payload }),
   createTaskFromAction: (customerId: number, payload: { source_meeting_id: string; summary_version_id: string; crm_customer_id: number; summary_text?: string | null; action_items: Array<{ idempotency_key: string; title: string; description?: string | null; owner_email?: string | null; due_at?: string | null }> }) =>
     api<{ crm_customer_id: number; summary_recorded: boolean; results: Record<string, { task_id: number | null; created: boolean }> }>(`/api/customers/${customerId}/assistone/tasks`, { method: 'POST', body: payload }),
+  linkMeeting: (meetingId: string, crmCustomerId: number) =>
+    api<{ meeting_id: string; crm_customer_id: number; match_method: string }>(`/api/assistone/meetings/${meetingId}/crm-link`, { method: 'POST', body: { crm_customer_id: crmCustomerId } }),
 }
 
 export const publicMeetingApi = {

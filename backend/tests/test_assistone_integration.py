@@ -206,3 +206,28 @@ class AssistOneCrmIntegrationTests(unittest.TestCase):
                 OpportunityHistory.action == "assistone_meeting_linked",
             ).all()
             self.assertEqual(len(histories), 1)
+
+    def test_status_reports_configuration(self):
+        resp = self.client.get("/api/assistone/status", headers=self.user_headers("owner"))
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["configured"])
+        self.assertTrue(data["api_url_set"])
+        self.assertTrue(data["signing_key_set"])
+
+    def test_list_assistone_meetings_proxies_user_scoped(self):
+        captured = {}
+
+        def fake_get(url, *, headers, params, timeout):
+            captured["url"] = url
+            captured["headers"] = headers
+            captured["params"] = params
+            return type("R", (), {"status_code": 200, "json": lambda self: [{"id": "m1", "subject": "Demo"}]})()
+
+        with patch("app.routers.assistone_integration.httpx.get", side_effect=fake_get):
+            resp = self.client.get("/api/assistone/meetings?status=APPROVED", headers=self.user_headers("owner"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()[0]["id"], "m1")
+        self.assertEqual(captured["url"], "http://assistone.example.test/api/v1/meetings")
+        self.assertEqual(captured["params"], {"status": "APPROVED"})
+        self.assertTrue(captured["headers"]["Authorization"].startswith("Bearer "))

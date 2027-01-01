@@ -206,6 +206,50 @@ def create_assistone_task_from_crm(
     )
 
 
+@router.get("/assistone/status")
+def assistone_status(
+    current_user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    configured = bool(settings.assistone_api_url and settings.assistone_api_signing_key and len(settings.assistone_api_signing_key) >= 32)
+    return {
+        "configured": configured,
+        "api_url_set": bool(settings.assistone_api_url),
+        "signing_key_set": bool(settings.assistone_api_signing_key),
+        "user_email": current_user.email,
+    }
+
+
+@router.get("/assistone/meetings")
+def assistone_meetings(
+    status: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> list[dict[str, Any]]:
+    token = crm_service_token(
+        {
+            "crm_user_id": current_user.id,
+            "email": current_user.email,
+            "is_admin": current_user.is_admin,
+            "assignee_customer_ids": [c[0] for c in db.query(Customer.id).filter(Customer.assign_to_user_id == current_user.id).all()] if not current_user.is_admin else [],
+        },
+        settings,
+    )
+    if not token or not settings.assistone_api_url:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="AssistOne integration not configured")
+    url = f"{settings.assistone_api_url.rstrip('/')}/api/v1/meetings"
+    params = {"status": status} if status else None
+    try:
+        response = httpx.get(url, headers={"Authorization": f"Bearer {token}"}, params=params, timeout=10.0)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="AssistOne unreachable") from exc
+    if response.status_code >= 400:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="AssistOne request failed")
+    data = response.json()
+    return data if isinstance(data, list) else []
+
+
 @router.get("/customers/{customer_id}/assistone/meetings")
 def customer_assistone_meetings(
     customer_id: int,

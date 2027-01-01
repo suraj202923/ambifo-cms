@@ -26,6 +26,11 @@ jobs:
           cd backend
           source .venv/bin/activate
           ruff check .
+      - name: Tests
+        run: |
+          cd backend
+          source .venv/bin/activate
+          python -m unittest discover -s tests -t . -v
       - name: Type check
         run: |
           cd backend

@@ -939,3 +939,22 @@ export interface CrmTask {
   created_by: number | null
   created_at: string | null
 }
+
+export interface AssistOneStatus {
+  configured: boolean
+  api_url_set: boolean
+  signing_key_set: boolean
+  user_email: string
+}
+
+export interface AssistOneMeetingRow {
+  id: string
+  subject: string | null
+  start_at: string | null
+  end_at: string | null
+  status: string
+  crm_customer_id: number | null
+  blocked_code: string | null
+  consent_acknowledged: boolean
+  transcript_ready: boolean
+}
