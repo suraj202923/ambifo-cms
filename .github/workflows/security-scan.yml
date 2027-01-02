@@ -42,7 +42,7 @@ jobs:
       - name: Build AssistOne image
         run: docker build -t assistone:ci -f assistone/Dockerfile assistone
       - name: Scan image
-        uses: aquasecurity/trivy-action@v0.28.0
+        uses: aquasecurity/trivy-action@v0.33.1
         with:
           image-ref: assistone:ci
           severity: CRITICAL,HIGH
