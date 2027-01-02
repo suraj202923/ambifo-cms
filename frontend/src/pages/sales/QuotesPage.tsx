@@ -235,7 +235,7 @@ export default function QuotesPage() {
                         {b ? <Badge tone="green">Billing profile</Badge> : <Badge tone="neutral">Not added</Badge>}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Button size="sm" variant="secondary" onClick={() => openFor(c)}>{b ? 'Edit' : 'Add'}</Button>
+                        <Button variant="secondary" className="!px-3 !py-1.5 !text-xs" onClick={() => openFor(c)}>{b ? 'Edit' : 'Add'}</Button>
                       </td>
                     </tr>
                   )

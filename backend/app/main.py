@@ -109,6 +109,22 @@ async def lifespan(app: FastAPI):
         added_billing_columns = False
         for column, ddl in billing_columns.items():
             added_billing_columns = ensure_column("billing_customers", column, ddl) or added_billing_columns
+
+        invoice_columns = {
+            "currency_code": "VARCHAR(10) DEFAULT 'INR' NOT NULL",
+            "exchange_rate": "NUMERIC(18,8) DEFAULT 1 NOT NULL",
+            "tax_type": "VARCHAR(30) DEFAULT 'intra_state' NOT NULL",
+            "place_of_supply": "VARCHAR(120)",
+            "gst_treatment": "VARCHAR(60)",
+            "is_tax_inclusive": "BOOLEAN DEFAULT FALSE NOT NULL",
+            "discount_total": "NUMERIC(18,2) DEFAULT 0 NOT NULL",
+            "finalized_at": "TIMESTAMP WITH TIME ZONE",
+            "sent_at": "TIMESTAMP WITH TIME ZONE",
+            "voided_at": "TIMESTAMP WITH TIME ZONE",
+            "void_reason": "TEXT",
+        }
+        for column, ddl in invoice_columns.items():
+            ensure_column("invoices", column, ddl)
         db = SessionLocal()
         try:
             if added_doc_type:

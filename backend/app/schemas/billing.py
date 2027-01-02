@@ -240,3 +240,97 @@ class BillingStats(BaseModel):
     invoices: int
     outstanding_total: float
     paid_total: float
+
+
+# ------------------------------------------------------------------ Billing v1 / Phase 2 invoices
+TaxTypeCode = Literal["intra_state", "inter_state", "export", "none", "cgst_sgst", "igst"]
+
+
+class BillingInvoiceItemIn(BaseModel):
+    description: str = Field(min_length=1, max_length=500)
+    hsn_sac: str | None = Field(default=None, max_length=30)
+    quantity: float = Field(default=1, gt=0)
+    unit_price: float = Field(default=0, ge=0)
+    discount_amount: float = Field(default=0, ge=0)
+    tax_rate: float = Field(default=0, ge=0, le=100)
+    sort_order: int = 0
+
+
+class BillingInvoiceItemOut(BillingInvoiceItemIn):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    invoice_id: int
+    tax_amount: float
+    line_total: float
+
+
+class BillingInvoiceTaxOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    invoice_id: int
+    item_id: int | None = None
+    tax_name: str
+    tax_type: str
+    rate: float
+    taxable_amount: float
+    tax_amount: float
+
+
+class BillingInvoiceDocumentIn(BaseModel):
+    billing_customer_id: int
+    number: str | None = None
+    issue_date: date | None = None
+    due_date: date | None = None
+    currency_code: str = "INR"
+    exchange_rate: float = Field(default=1, gt=0)
+    tax_type: TaxTypeCode = "intra_state"
+    place_of_supply: str | None = None
+    gst_treatment: str | None = None
+    is_tax_inclusive: bool = False
+    notes: str | None = None
+    items: list[BillingInvoiceItemIn] = Field(default_factory=list)
+
+
+class BillingInvoiceDocumentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    number: str | None = None
+    billing_customer_id: int
+    billing_customer_name: str | None = None
+    issue_date: date | None = None
+    due_date: date | None = None
+    currency_code: str
+    exchange_rate: float
+    tax_type: str
+    place_of_supply: str | None = None
+    gst_treatment: str | None = None
+    is_tax_inclusive: bool
+    subtotal: float
+    discount_total: float
+    tax: float
+    total: float
+    status: str
+    notes: str | None = None
+    finalized_at: datetime | None = None
+    sent_at: datetime | None = None
+    voided_at: datetime | None = None
+    void_reason: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    items: list[BillingInvoiceItemOut] = Field(default_factory=list)
+    tax_lines: list[BillingInvoiceTaxOut] = Field(default_factory=list)
+
+
+class BillingInvoiceSendIn(BaseModel):
+    recipient_email: EmailStr | None = None
+    cc: list[EmailStr] = Field(default_factory=list)
+    subject: str | None = None
+    message: str | None = None
+    mark_sent: bool = True
+
+
+class BillingInvoiceVoidIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)

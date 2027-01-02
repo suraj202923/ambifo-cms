@@ -1038,3 +1038,83 @@ export interface BillingAccess {
   is_admin: boolean
   billing_role: 'admin' | 'finance' | 'sales'
 }
+
+export type BillingTaxType = 'intra_state' | 'inter_state' | 'export' | 'none'
+
+export interface BillingInvoiceItem {
+  id?: number
+  invoice_id?: number
+  sort_order?: number
+  description: string
+  hsn_sac?: string | null
+  quantity: number
+  unit_price: number
+  discount_amount?: number
+  tax_rate?: number
+  tax_amount?: number
+  line_total?: number
+}
+
+export interface BillingInvoiceTaxLine {
+  id: number
+  invoice_id: number
+  item_id?: number | null
+  tax_name: string
+  tax_type: string
+  rate: number
+  taxable_amount: number
+  tax_amount: number
+}
+
+export interface BillingInvoiceDocument {
+  id: number
+  number: string | null
+  billing_customer_id: number
+  billing_customer_name: string | null
+  issue_date: string | null
+  due_date: string | null
+  currency_code: string
+  exchange_rate: number
+  tax_type: BillingTaxType
+  place_of_supply: string | null
+  gst_treatment: string | null
+  is_tax_inclusive: boolean
+  subtotal: number
+  discount_total: number
+  tax: number
+  total: number
+  status: string
+  notes: string | null
+  finalized_at: string | null
+  sent_at: string | null
+  voided_at: string | null
+  void_reason: string | null
+  created_at: string
+  updated_at: string
+  items: BillingInvoiceItem[]
+  tax_lines: BillingInvoiceTaxLine[]
+}
+
+export interface BillingInvoiceDocumentPayload {
+  billing_customer_id: number
+  number?: string | null
+  issue_date?: string | null
+  due_date?: string | null
+  currency_code?: string
+  exchange_rate?: number
+  tax_type?: BillingTaxType
+  place_of_supply?: string | null
+  gst_treatment?: string | null
+  is_tax_inclusive?: boolean
+  notes?: string | null
+  items: BillingInvoiceItem[]
+}
+
+export interface BillingInvoiceSendPayload {
+  recipient_email?: string | null
+  cc?: string[]
+  subject?: string | null
+  message?: string | null
+  mark_sent?: boolean
+}
+

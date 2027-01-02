@@ -63,6 +63,10 @@ from .billing_foundation import (  # noqa: F401, E402
     BillingSequence,
     BillingAuditLog,
 )
+from .billing_documents import (  # noqa: F401, E402
+    BillingInvoiceItem,
+    BillingInvoiceTax,
+)
 from .manage_services import (  # noqa: F401, E402
     ManagedService,
     PlanServiceFeature,

@@ -1,13 +1,15 @@
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Date, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base
 from .mixins import IDMixin, TimestampMixin
 
 if TYPE_CHECKING:
+    from .billing_documents import BillingInvoiceItem, BillingInvoiceTax
     from .crm import Customer
 
 
@@ -152,9 +154,22 @@ class Invoice(IDMixin, TimestampMixin, Base):
     total: Mapped[float] = mapped_column(Float, default=0, nullable=False)
     status: Mapped[str] = mapped_column(String(30), default="draft", nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    currency_code: Mapped[str] = mapped_column(String(10), default="INR", nullable=False)
+    exchange_rate: Mapped[Decimal] = mapped_column(Numeric(18, 8), default=Decimal("1"), nullable=False)
+    tax_type: Mapped[str] = mapped_column(String(30), default="intra_state", nullable=False)
+    place_of_supply: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    gst_treatment: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    is_tax_inclusive: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    discount_total: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=Decimal("0"), nullable=False)
+    finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    void_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     billing_customer: Mapped["BillingCustomer"] = relationship(back_populates="invoices")
     subscription: Mapped["Subscription | None"] = relationship("Subscription")
+    items: Mapped[list["BillingInvoiceItem"]] = relationship(back_populates="invoice", cascade="all, delete-orphan")
+    tax_lines: Mapped[list["BillingInvoiceTax"]] = relationship(back_populates="invoice", cascade="all, delete-orphan")
 
     @property
     def billing_customer_name(self) -> str | None:

@@ -278,6 +278,29 @@ export const billingApi = {
   createExchangeRate: (payload: { base_currency: string; quote_currency: string; rate: number | string; effective_at: string; source?: string; is_active?: boolean }) =>
     api<import('./types').BillingExchangeRate>('/api/v1/billing/exchange-rates', { method: 'POST', body: payload }),
   billingAccess: () => api<import('./types').BillingAccess>('/api/v1/billing/me/access'),
+
+  invoiceDocuments: (params?: { status?: string; billingCustomerId?: number; q?: string }) => {
+    const qs = new URLSearchParams()
+    if (params?.status) qs.set('status', params.status)
+    if (params?.billingCustomerId != null) qs.set('billing_customer_id', String(params.billingCustomerId))
+    if (params?.q) qs.set('q', params.q)
+    const s = qs.toString()
+    return api<import('./types').BillingInvoiceDocument[]>(`/api/v1/billing/invoices${s ? `?${s}` : ''}`)
+  },
+  invoiceDocument: (id: number) => api<import('./types').BillingInvoiceDocument>(`/api/v1/billing/invoices/${id}`),
+  createInvoiceDocument: (payload: import('./types').BillingInvoiceDocumentPayload) =>
+    api<import('./types').BillingInvoiceDocument>('/api/v1/billing/invoices', { method: 'POST', body: payload }),
+  updateInvoiceDocument: (id: number, payload: import('./types').BillingInvoiceDocumentPayload) =>
+    api<import('./types').BillingInvoiceDocument>(`/api/v1/billing/invoices/${id}`, { method: 'PUT', body: payload }),
+  finalizeInvoiceDocument: (id: number) =>
+    api<import('./types').BillingInvoiceDocument>(`/api/v1/billing/invoices/${id}/finalize`, { method: 'POST', body: {} }),
+  sendInvoiceDocument: (id: number, payload: import('./types').BillingInvoiceSendPayload) =>
+    api<import('./types').BillingInvoiceDocument>(`/api/v1/billing/invoices/${id}/send`, { method: 'POST', body: payload }),
+  voidInvoiceDocument: (id: number, reason?: string) =>
+    api<import('./types').BillingInvoiceDocument>(`/api/v1/billing/invoices/${id}/void${reason ? `?reason=${encodeURIComponent(reason)}` : ''}`, { method: 'POST', body: {} }),
+  duplicateInvoiceDocument: (id: number) =>
+    api<import('./types').BillingInvoiceDocument>(`/api/v1/billing/invoices/${id}/duplicate`, { method: 'POST', body: {} }),
+  downloadInvoiceDocument: (id: number) => apiBlob(`/api/v1/billing/invoices/${id}/download?format=html`),
 }
 
 export const dashboardApi = {
