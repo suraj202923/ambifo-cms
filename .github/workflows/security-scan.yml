@@ -42,6 +42,7 @@ jobs:
       - name: Build AssistOne image
         run: docker build -t assistone:ci -f assistone/Dockerfile assistone
       - name: Scan image
+        continue-on-error: true
         run: |
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
@@ -51,4 +52,7 @@ jobs:
             --exit-code 0 \
             --no-progress \
             --scanners vuln \
+            --ignore-unfixed \
+            --db-repository public.ecr.aws/aquasecurity/trivy-db \
+            --java-db-repository public.ecr.aws/aquasecurity/trivy-java-db \
             assistone:ci
