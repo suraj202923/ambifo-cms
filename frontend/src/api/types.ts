@@ -675,6 +675,10 @@ export interface BillingCustomer {
   postal_code: string | null
   country: string | null
   tax_id: string | null
+  gst_treatment: string | null
+  place_of_supply: string | null
+  pan: string | null
+  tax_preference: string | null
   trading_name: string | null
   registration_number: string | null
   website: string | null
@@ -716,6 +720,10 @@ export interface BillingCustomerCreate {
   postal_code?: string | null
   country?: string | null
   tax_id?: string | null
+  gst_treatment?: string | null
+  place_of_supply?: string | null
+  pan?: string | null
+  tax_preference?: string | null
   trading_name?: string | null
   registration_number?: string | null
   website?: string | null
@@ -957,4 +965,76 @@ export interface AssistOneMeetingRow {
   blocked_code: string | null
   consent_acknowledged: boolean
   transcript_ready: boolean
+}
+
+// ------------------------------------------------------------------ Billing foundation (Phase 1)
+export interface BillingCompanySettings {
+  id: number
+  company_name: string
+  legal_name: string | null
+  trade_name: string | null
+  gstin: string | null
+  pan: string | null
+  email: string | null
+  phone: string | null
+  website: string | null
+  address_line1: string | null
+  address_line2: string | null
+  city: string | null
+  state: string | null
+  state_code: string | null
+  postal_code: string | null
+  country: string | null
+  logo_url: string | null
+  invoice_prefix: string
+  estimate_prefix: string
+  credit_note_prefix: string
+  debit_note_prefix: string
+  payment_prefix: string
+  fiscal_year_start_month: number
+  default_currency: string
+  payment_terms_days: number
+  invoice_terms: string | null
+  payment_instructions: string | null
+  bank_name: string | null
+  bank_account_name: string | null
+  bank_account_number: string | null
+  bank_ifsc: string | null
+  bank_swift: string | null
+  updated_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type BillingCompanySettingsUpdate = Partial<Omit<BillingCompanySettings, 'id' | 'created_at' | 'updated_at' | 'updated_by'>>
+
+export interface BillingCurrency {
+  id: number
+  code: string
+  name: string
+  symbol: string | null
+  precision: number
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface BillingExchangeRate {
+  id: number
+  base_currency: string
+  quote_currency: string
+  rate: string | number
+  effective_at: string
+  source: string
+  created_by: string | null
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface BillingAccess {
+  user_id: number
+  username: string
+  is_admin: boolean
+  billing_role: 'admin' | 'finance' | 'sales'
 }

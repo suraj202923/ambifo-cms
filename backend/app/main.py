@@ -19,6 +19,7 @@ from .routers import (
     assistone_integration,
     auth,
     billing,
+    billing_v1,
     config,
     customers,
     dashboard,
@@ -100,6 +101,10 @@ async def lifespan(app: FastAPI):
             "contract_reference": "VARCHAR(160)",
             "contract_start_date": "DATE",
             "contract_end_date": "DATE",
+            "gst_treatment": "VARCHAR(80)",
+            "place_of_supply": "VARCHAR(120)",
+            "pan": "VARCHAR(20)",
+            "tax_preference": "VARCHAR(80)",
         }
         added_billing_columns = False
         for column, ddl in billing_columns.items():
@@ -263,6 +268,7 @@ def create_app() -> FastAPI:
     app.include_router(web_leads.public_router)
     app.include_router(web_leads.router)
     app.include_router(billing.router)
+    app.include_router(billing_v1.router)
     app.include_router(manage_services.router)
     app.include_router(service_operations.router)
     app.include_router(dashboard.router)

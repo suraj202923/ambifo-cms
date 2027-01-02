@@ -261,6 +261,23 @@ export const billingApi = {
   updateInvoice: (id: number, payload: InvoiceUpdate) =>
     api<Invoice>(`/api/billing/invoices/${id}`, { method: 'PUT', body: payload }),
   deleteInvoice: (id: number) => api<void>(`/api/billing/invoices/${id}`, { method: 'DELETE' }),
+
+  billingCompanySettings: () => api<import('./types').BillingCompanySettings>('/api/v1/billing/settings/company'),
+  updateBillingCompanySettings: (payload: import('./types').BillingCompanySettingsUpdate) =>
+    api<import('./types').BillingCompanySettings>('/api/v1/billing/settings/company', { method: 'PUT', body: payload }),
+  currencies: () => api<import('./types').BillingCurrency[]>('/api/v1/billing/currencies'),
+  createCurrency: (payload: { code: string; name: string; symbol?: string | null; precision?: number; is_active?: boolean }) =>
+    api<import('./types').BillingCurrency>('/api/v1/billing/currencies', { method: 'POST', body: payload }),
+  exchangeRates: (params?: { base_currency?: string; quote_currency?: string }) => {
+    const qs = new URLSearchParams()
+    if (params?.base_currency) qs.set('base_currency', params.base_currency)
+    if (params?.quote_currency) qs.set('quote_currency', params.quote_currency)
+    const s = qs.toString()
+    return api<import('./types').BillingExchangeRate[]>(`/api/v1/billing/exchange-rates${s ? `?${s}` : ''}`)
+  },
+  createExchangeRate: (payload: { base_currency: string; quote_currency: string; rate: number | string; effective_at: string; source?: string; is_active?: boolean }) =>
+    api<import('./types').BillingExchangeRate>('/api/v1/billing/exchange-rates', { method: 'POST', body: payload }),
+  billingAccess: () => api<import('./types').BillingAccess>('/api/v1/billing/me/access'),
 }
 
 export const dashboardApi = {

@@ -1,3 +1,3 @@
-from . import auth, customers, dashboard, leads
+from . import auth, billing_v1, customers, dashboard, leads
 
-__all__ = ["auth", "customers", "dashboard", "leads"]
+__all__ = ["auth", "billing_v1", "customers", "dashboard", "leads"]

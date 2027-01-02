@@ -56,6 +56,13 @@ from .billing import (  # noqa: F401, E402
     Subscription,
     Invoice,
 )
+from .billing_foundation import (  # noqa: F401, E402
+    BillingCompanySetting,
+    BillingCurrency,
+    BillingExchangeRate,
+    BillingSequence,
+    BillingAuditLog,
+)
 from .manage_services import (  # noqa: F401, E402
     ManagedService,
     PlanServiceFeature,

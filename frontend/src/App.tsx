@@ -11,6 +11,13 @@ import CustomerDetailPage from './pages/CustomerDetailPage'
 import LeadsPage from './pages/LeadsPage'
 import WebsiteDataPage from './pages/WebsiteDataPage'
 import BillingPage from './pages/BillingPage'
+import BillingWorkspacePage from './pages/billing/BillingWorkspacePage'
+import BillingDashboardPage from './pages/billing/BillingDashboardPage'
+import BillingSettingsPage from './pages/billing/BillingSettingsPage'
+import BillingEstimatesPage from './pages/billing/BillingEstimatesPage'
+import BillingPaymentsPage from './pages/billing/BillingPaymentsPage'
+import BillingRecurringPage from './pages/billing/BillingRecurringPage'
+import BillingInvoicesPage from './pages/billing/BillingInvoicesPage'
 import ServicesPage from './pages/ServicesPage'
 import EmailPage from './pages/EmailPage'
 import DocumentsPage from './pages/DocumentsPage'
@@ -83,7 +90,15 @@ export default function App() {
                 <Route path="/leads" element={<LeadsPage />} />
                 <Route path="/website-data" element={<WebsiteDataPage />} />
                 <Route path="/website-leads" element={<Navigate to="/website-data" replace />} />
-                <Route path="/billing" element={<BillingPage />} />
+                <Route path="/billing" element={<BillingWorkspacePage />}>
+                  <Route index element={<BillingDashboardPage />} />
+                  <Route path="customers" element={<BillingPage />} />
+                  <Route path="invoices" element={<BillingInvoicesPage />} />
+                  <Route path="estimates" element={<BillingEstimatesPage />} />
+                  <Route path="payments" element={<BillingPaymentsPage />} />
+                  <Route path="recurring" element={<BillingRecurringPage />} />
+                  <Route path="settings" element={<BillingSettingsPage />} />
+                </Route>
                 <Route path="/services" element={<ServicesPage />} />
                 <Route path="/manage-services" element={<ManageServicesPage />}>
                   <Route index element={<Navigate to="configuration/categories" replace />} />

@@ -22,6 +22,10 @@ class BillingCustomerBase(BaseModel):
     postal_code: str | None = None
     country: str | None = None
     tax_id: str | None = None
+    gst_treatment: str | None = None
+    place_of_supply: str | None = None
+    pan: str | None = None
+    tax_preference: str | None = None
     trading_name: str | None = None
     registration_number: str | None = None
     website: str | None = None
@@ -64,6 +68,10 @@ class BillingCustomerUpdate(BaseModel):
     postal_code: str | None = None
     country: str | None = None
     tax_id: str | None = None
+    gst_treatment: str | None = None
+    place_of_supply: str | None = None
+    pan: str | None = None
+    tax_preference: str | None = None
     trading_name: str | None = None
     registration_number: str | None = None
     website: str | None = None

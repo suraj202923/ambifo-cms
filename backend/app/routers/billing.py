@@ -25,8 +25,34 @@ from ..schemas.billing import (
     SubscriptionOut,
     SubscriptionUpdate,
 )
+from ..services.settings import get_setting
 
 router = APIRouter(prefix="/api/billing", tags=["billing"])
+
+
+def _billing_role(db: Session, user: User) -> str:
+    if user.is_admin:
+        return "admin"
+    raw = get_setting(db, f"user.{user.id}.billing_role", "sales").strip().lower()
+    return raw if raw in {"admin", "finance", "sales"} else "sales"
+
+
+def require_billing_read(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> User:
+    _billing_role(db, user)
+    return user
+
+
+def require_billing_manage(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> User:
+    role = _billing_role(db, user)
+    if role not in {"admin", "finance"}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Billing permission required")
+    return user
 
 
 # ------------------------------------------------------------------ Helpers
@@ -73,7 +99,7 @@ def _validate_subscription_link(
 @router.get("/stats", response_model=BillingStats)
 def billing_stats(
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_read),
 ):
     outstanding = (
         db.query(func.coalesce(func.sum(Invoice.total), 0.0))
@@ -106,7 +132,7 @@ def list_billing_customers(
     limit: int = Query(default=500, le=2000),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_read),
 ):
     q = db.query(BillingCustomer).join(Customer, BillingCustomer.customer_id == Customer.id)
     if search:
@@ -135,7 +161,7 @@ def list_billing_customers(
 @router.get("/customers/available")
 def available_customers(
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_read),
 ):
     linked = {row[0] for row in db.query(BillingCustomer.customer_id).all()}
     q = db.query(Customer).order_by(Customer.customer_name.asc())
@@ -150,7 +176,7 @@ def available_customers(
 @router.get("/managed-customers", response_model=list[ManagedCustomerOut])
 def managed_customers(
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_read),
 ):
     rows = (
         db.query(Customer, BillingCustomer.id)
@@ -182,7 +208,7 @@ def managed_customers(
 def create_billing_customer(
     payload: BillingCustomerCreate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_manage),
 ):
     customer = db.get(Customer, payload.customer_id)
     if not customer:
@@ -208,7 +234,7 @@ def create_billing_customer(
 def get_billing_customer_for_customer(
     customer_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_read),
 ):
     bc = (
         db.query(BillingCustomer)
@@ -224,7 +250,7 @@ def get_billing_customer_for_customer(
 def get_billing_customer(
     billing_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_read),
 ):
     return _require_billing_customer(db, billing_id)
 
@@ -234,7 +260,7 @@ def update_billing_customer(
     billing_id: int,
     payload: BillingCustomerUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_manage),
 ):
     bc = _require_billing_customer(db, billing_id)
     for field, value in payload.model_dump(exclude_unset=True).items():
@@ -248,7 +274,7 @@ def update_billing_customer(
 def delete_billing_customer(
     billing_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_manage),
 ):
     bc = _require_billing_customer(db, billing_id)
     db.delete(bc)
@@ -262,7 +288,7 @@ def list_services(
     category: str | None = Query(default=None),
     active_only: bool = Query(default=False),
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_read),
 ):
     q = db.query(Service)
     if search:
@@ -279,7 +305,7 @@ def list_services(
 def create_service(
     payload: ServiceCreate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_manage),
 ):
     if db.query(Service).filter(Service.name == payload.name).first():
         raise HTTPException(status_code=409, detail="A service with this name already exists")
@@ -294,7 +320,7 @@ def create_service(
 def get_service(
     service_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_read),
 ):
     return _require_service(db, service_id)
 
@@ -304,7 +330,7 @@ def update_service(
     service_id: int,
     payload: ServiceUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_manage),
 ):
     svc = _require_service(db, service_id)
     data = payload.model_dump(exclude_unset=True)
@@ -325,7 +351,7 @@ def update_service(
 def delete_service(
     service_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_manage),
 ):
     svc = _require_service(db, service_id)
     if db.query(Subscription).filter(Subscription.service_id == service_id).first():
@@ -343,7 +369,7 @@ def list_subscriptions(
     billing_customer_id: int | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_read),
 ):
     q = db.query(Subscription)
     if billing_customer_id is not None:
@@ -359,7 +385,7 @@ def list_subscriptions(
 def create_subscription(
     payload: SubscriptionCreate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_manage),
 ):
     _require_billing_customer(db, payload.billing_customer_id)
     svc = _require_service(db, payload.service_id)
@@ -377,7 +403,7 @@ def create_subscription(
 def get_subscription(
     subscription_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_read),
 ):
     sub = db.get(Subscription, subscription_id)
     if not sub:
@@ -390,7 +416,7 @@ def update_subscription(
     subscription_id: int,
     payload: SubscriptionUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_manage),
 ):
     sub = db.get(Subscription, subscription_id)
     if not sub:
@@ -411,7 +437,7 @@ def update_subscription(
 def delete_subscription(
     subscription_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_manage),
 ):
     sub = db.get(Subscription, subscription_id)
     if not sub:
@@ -426,7 +452,7 @@ def list_invoices(
     billing_customer_id: int | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_read),
 ):
     q = db.query(Invoice)
     if billing_customer_id is not None:
@@ -440,7 +466,7 @@ def list_invoices(
 def create_invoice(
     payload: InvoiceCreate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_manage),
 ):
     _require_billing_customer(db, payload.billing_customer_id)
     _validate_subscription_link(db, payload.billing_customer_id, payload.subscription_id)
@@ -469,7 +495,7 @@ def create_invoice(
 def get_invoice(
     invoice_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_read),
 ):
     inv = db.get(Invoice, invoice_id)
     if not inv:
@@ -482,7 +508,7 @@ def update_invoice(
     invoice_id: int,
     payload: InvoiceUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_manage),
 ):
     inv = db.get(Invoice, invoice_id)
     if not inv:
@@ -519,7 +545,7 @@ def update_invoice(
 def delete_invoice(
     invoice_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_billing_manage),
 ):
     inv = db.get(Invoice, invoice_id)
     if not inv:
