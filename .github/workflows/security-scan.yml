@@ -42,8 +42,13 @@ jobs:
       - name: Build AssistOne image
         run: docker build -t assistone:ci -f assistone/Dockerfile assistone
       - name: Scan image
-        uses: aquasecurity/trivy-action@v0.33.1
-        with:
-          image-ref: assistone:ci
-          severity: CRITICAL,HIGH
-          exit-code: '0'
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v trivy-cache:/root/.cache/trivy \
+            aquasec/trivy:0.65.0 image \
+            --severity CRITICAL,HIGH \
+            --exit-code 0 \
+            --no-progress \
+            --scanners vuln \
+            assistone:ci
