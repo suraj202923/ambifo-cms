@@ -39,11 +39,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build image
-        run: docker build -t ambifo-cms:ci .
+      - name: Build AssistOne image
+        run: docker build -t assistone:ci -f assistone/Dockerfile assistone
       - name: Scan image
         uses: aquasecurity/trivy-action@0.28.0
         with:
-          image-ref: ambifo-cms:ci
+          image-ref: assistone:ci
           severity: CRITICAL,HIGH
           exit-code: '0'
